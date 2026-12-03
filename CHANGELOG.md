@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## v0.9.4
+
+### Fixed
+
+- `COVER.workers-dev` allowance reconciled with the live account again (#157, #158). The lead
+  read all 82 scripts from the Cloudflare API on 2026-12-03. Record `wp-wc1202c`, `wp-wc1202r` and
+  `wp-wc1202w`. Drop 10 entries whose Worker is gone and `wp-ggc-test`, which no longer answers on
+  workers.dev. `/health` was 503 (`coverage.ok: false`). Config only: it reaches the live Worker
+  on this tag deploy.
+
+### Dependencies
+
+- vitest toolchain group (#156).
+
 ## v0.9.3
 
 ### Fixed
