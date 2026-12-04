@@ -35,6 +35,12 @@ export interface ProbeOutcome { name: string; ok: boolean; status: number | null
 export const HISTORY_KEY = "status-history";
 export const HISTORY_DAYS = 90;
 export const RECENT_SAMPLES = 50;
+/**
+ * Upper bound on the raw KV value, in characters (ERNST-MON165 finding 3). Real history is tens
+ * of kB. A larger value is refused before JSON.parse, so a bad write cannot cost the Worker a
+ * large parse on every page view. The bound counts UTF-16 code units, not bytes.
+ */
+export const MAX_HISTORY_CHARS = 1_000_000;
 
 // --- config ---------------------------------------------------------------------------------
 
@@ -86,13 +92,22 @@ function timestamp(x: unknown): number | null {
 }
 
 /**
+ * True for a key that must not be written with `obj[key] = ...`. Assigning "__proto__" sets the
+ * prototype of the target instead of a property (ERNST-MON165 finding 4). No check name and no
+ * day key is "__proto__", so the key is skipped.
+ */
+function unsafeKey(k: string): boolean {
+  return k === "__proto__";
+}
+
+/**
  * Parse AND sanitize. Every number the renderer prints comes from here, so a sample or bucket
  * that is not a finite number is dropped, never passed through (ernst, ERNST-MON160 finding 3:
  * a poisoned KV value put raw markup into the page). A non-number is not coerced into one:
  * a string "40" is as foreign to this record as "<b>".
  */
 export function parseHistory(raw: string | null): StatusHistory {
-  if (!raw) return emptyHistory();
+  if (!raw || raw.length > MAX_HISTORY_CHARS) return emptyHistory();
   let h: StatusHistory;
   try {
     h = JSON.parse(raw) as StatusHistory;
@@ -108,7 +123,7 @@ export function parseHistory(raw: string | null): StatusHistory {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || typeof checks !== "object" || checks === null) continue;
     const clean: Record<string, DayBucket> = {};
     for (const [name, b] of Object.entries(checks)) {
-      if (!Array.isArray(b)) continue;
+      if (unsafeKey(name) || !Array.isArray(b)) continue;
       const [up, total, ms] = [finite(b[0]), finite(b[1]), finite(b[2])];
       if (up === null || total === null || ms === null || up < 0 || total < up) continue;
       clean[name] = [up, total, ms];
@@ -116,7 +131,7 @@ export function parseHistory(raw: string | null): StatusHistory {
     out.days[day] = clean;
   }
   for (const [name, samples] of Object.entries(h.recent)) {
-    if (!Array.isArray(samples)) continue;
+    if (unsafeKey(name) || !Array.isArray(samples)) continue;
     const clean: Sample[] = [];
     for (const s of samples) {
       if (!Array.isArray(s)) continue;
@@ -150,10 +165,11 @@ export function foldRun(h: StatusHistory, outcomes: ProbeOutcome[], allow: Set<s
     const sample: Sample = [now, o.ok ? 1 : 0, ms, o.status ?? 0];
     recent[o.name] = [...(recent[o.name] ?? []), sample].slice(-RECENT_SAMPLES);
   }
-  // Prune days outside the window, and drop names that left the allowlist.
+  // Prune days outside the window (before it, or after today), and drop names that left the
+  // allowlist. A future day key would otherwise stay for good (ERNST-MON165 finding 3).
   const cutoff = dayKey(now - (HISTORY_DAYS - 1) * 86_400_000);
   for (const k of Object.keys(days)) {
-    if (k < cutoff) { delete days[k]; continue; }
+    if (k < cutoff || k > day) { delete days[k]; continue; }
     for (const n of Object.keys(days[k])) if (!allow.has(n)) delete days[k][n];
   }
   return { v: 1, updated: now, days, recent };

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { loadChecks, loadStatusPage } from "../src/config";
 import type { CheckConfig } from "../src/validate";
 import {
-  dayKey, emptyHistory, escapeHtml, foldRun, HISTORY_DAYS, parseHistory, publicCheckNames,
+  dayKey, emptyHistory, escapeHtml, foldRun, HISTORY_DAYS, MAX_HISTORY_CHARS, parseHistory, publicCheckNames,
   RECENT_SAMPLES, renderStatusPage, summarize, validateStatusPage, type StatusPageConfig,
 } from "../src/status";
 
@@ -82,6 +82,15 @@ describe("foldRun", () => {
     expect(Object.keys(h.days).length).toBe(1);
   });
 
+  // ERNST-MON165 finding 3: a day key dated after today must not stay in the record for good.
+  it("drops day keys dated after today", () => {
+    const h = emptyHistory();
+    h.days[dayKey(T0 + 86_400_000)] = { site: [1, 1, 10] };
+    h.days["9999-12-31"] = { site: [1, 1, 10] };
+    const out = foldRun(h, [{ name: "site", ok: true, status: 200 }], allow, T0);
+    expect(Object.keys(out.days)).toEqual([dayKey(T0)]);
+  });
+
   it("forgets a check that left the allowlist", () => {
     let h = foldRun(emptyHistory(), [{ name: "site2", ok: true, status: 200 }], allow, T0);
     h = foldRun(h, [{ name: "site", ok: true, status: 200 }], new Set(["site"]), T0 + 300_000);
@@ -116,6 +125,33 @@ describe("parseHistory", () => {
     expect(h.days["<i>"]).toBeUndefined();
     const html = renderStatusPage(summarize(page, h, T0, STALE), "https://example.invalid/repo");
     expect(html).not.toContain("<b>x</b>");
+  });
+
+  // ERNST-MON165 finding 5: up runs over total runs is not a real bucket (a ratio over 100%).
+  it("drops a bucket with total below up", () => {
+    const h = parseHistory(JSON.stringify({ v: 1, updated: T0, days: { [dayKey(T0)]: { site: [3, 2, 30], site2: [2, 2, 30] } }, recent: {} }));
+    expect(h.days[dayKey(T0)]).toEqual({ site2: [2, 2, 30] });
+  });
+
+  // ERNST-MON165 finding 3: real history is tens of kB. A huge value costs heap to parse.
+  it("refuses a raw value over the size bound", () => {
+    const h = foldRun(emptyHistory(), [{ name: "site", ok: true, status: 200, ms: 40 }], publicCheckNames(page), T0);
+    const json = JSON.stringify(h);
+    expect(parseHistory(json + " ".repeat(MAX_HISTORY_CHARS - json.length))).toEqual(h);
+    expect(parseHistory(json + " ".repeat(MAX_HISTORY_CHARS - json.length + 1))).toEqual(emptyHistory());
+  });
+
+  // ERNST-MON165 finding 4: a "__proto__" key from KV must not set the prototype of a map.
+  it("does not let a __proto__ key set a prototype", () => {
+    const raw = `{"v":1,"updated":${T0},"days":{"${dayKey(T0)}":{"__proto__":[1,1,1],"site":[1,1,1]}},` +
+      `"recent":{"__proto__":[[${T0},1,40,200]],"site":[[${T0},1,40,200]]}}`;
+    const h = parseHistory(raw);
+    expect(Object.getPrototypeOf(h.days[dayKey(T0)])).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(h.recent)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(h.days)).toBe(Object.prototype);
+    expect(JSON.stringify(h)).toBe(JSON.stringify({
+      v: 1, updated: T0, days: { [dayKey(T0)]: { site: [1, 1, 1] } }, recent: { site: [[T0, 1, 40, 200]] },
+    }));
   });
 
   it("does not crash the page on an out-of-range timestamp", () => {
