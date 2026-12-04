@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.9
+
 ### Fixed
 
 - Removed the two TEMPORARY workers.dev allowances for the fleet-chezmoi#2711 ingest benchmark
