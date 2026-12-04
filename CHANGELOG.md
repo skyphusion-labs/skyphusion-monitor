@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- Public status page on `status.skyphusion.org` (#133). `/` renders the allowlisted uptime
+  checks from `statusPage` in `config/monitors.json`: state, response time, the last 50 results,
+  24h / 7d / 30d uptime and a 90-day daily bar. `/api/status.json` serves the same data. Posture
+  checks are refused by validation. Each run writes one more KV key (`status-history`).
+  On `status.skyphusion.org` every other path answers 404, `/health` and `/run` included.
+- `/` on `monitor.skyphusion.org` now serves the status page instead of the fixed string
+  `skyphusion-monitor`. Other unknown paths on that host still answer the fixed string.
+
 ## v0.9.5
 
 ### Fixed

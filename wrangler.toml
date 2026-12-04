@@ -50,7 +50,11 @@ preview_urls = false
 # Custom domain so internal monitoring can poll the health endpoint. /health is
 # counts-only (no check names) -> safe to expose; / and gated /run also live here.
 routes = [
-  { pattern = "monitor.skyphusion.org", custom_domain = true }
+  { pattern = "monitor.skyphusion.org", custom_domain = true },
+  # Public status page (monitor#133). / renders the allowlisted uptime checks from
+  # config/monitors.json `statusPage`. Measured NXDOMAIN on 2026-12-04, with no record in
+  # the zone, so the custom domain attaches without a conflict.
+  { pattern = "status.skyphusion.org", custom_domain = true }
 ]
 
 # Last-run state for the /health dead-man's-switch (cron writes ts+counts; /health
@@ -88,3 +92,6 @@ WORKERSDEV_SWEEP_INTERVAL_MIN = "60"
 # deploy.yml sets both on every tag deploy from GitHub secrets; nothing to put by hand.
 SCHEDULE_SWEEP_INTERVAL_MIN = "360"
 DEADMAN_FROM = "noreply@skyphusion.org"
+# monitor#133: the status hostname serves / and /api/status.json ONLY; every other path is 404
+# there. Must match the status.skyphusion.org route above.
+STATUS_HOST = "status.skyphusion.org"

@@ -32,6 +32,40 @@
       {"script": "wp-wc1202w", "reason": "RECORDED, NOT BLESSED: WordPress / Workers-for-Platforms estate Worker created about 2026-12-02; that estate uses *.workers.dev by design (Conrad ruling 2026-11-10, fc#2079). Measured 2026-12-03 by the lead from the Cloudflare API: workers.dev ENABLED, preview URLs off. Recorded so a NEW WordPress Worker still has to be declared", "coverage": "no platform gate on the workers.dev hostname, by design; this monitor cannot probe it (CF 1042). Owner: the pagefeather estate"}
     ]
   },
+  "statusPage": {
+    "$comment": "PUBLIC status page allowlist (monitor#133), served at / on status.skyphusion.org. Only the checks named here are recorded to the public history and shown, under the label given. Posture checks are REFUSED by validation (src/status.ts validateStatusPage): a public board that reports an open Access gate is an attack signal. An unknown or repeated check name makes the whole block invalid, and an invalid block shows NO page rather than every check. The page never shows a probe URL or a failure reason.",
+    "title": "Skyphusion Labs status",
+    "groups": [
+      { "name": "Skyphusion", "components": [
+        { "check": "intro-apex", "label": "skyphusion.org" },
+        { "check": "intro-www", "label": "www.skyphusion.org" },
+        { "check": "blog", "label": "skyphusion.net" },
+        { "check": "blog-www", "label": "www.skyphusion.net" },
+        { "check": "github-pages", "label": "github.skyphusion.org" }
+      ] },
+      { "name": "Games and worlds", "components": [
+        { "check": "playground", "label": "play.skyphusion.org" },
+        { "check": "hollow", "label": "hollow.skyphusion.org" },
+        { "check": "dustfall", "label": "dustfall.skyphusion.org" },
+        { "check": "grid-hub-door", "label": "grid-hub.skyphusion.org" }
+      ] },
+      { "name": "Vivijure", "components": [
+        { "check": "vivijure-com", "label": "vivijure.com" },
+        { "check": "vivijure-www", "label": "www.vivijure.com" },
+        { "check": "vivijure-panel", "label": "vivijure.skyphusion.org" },
+        { "check": "studio-shell", "label": "studio.vivijure.com" }
+      ] },
+      { "name": "Postern", "components": [
+        { "check": "postern-apex", "label": "posternonline.com" },
+        { "check": "postern-www", "label": "www.posternonline.com" },
+        { "check": "postern-demo", "label": "demo.posternonline.com" }
+      ] },
+      { "name": "Rockenhaus", "components": [
+        { "check": "rockenhaus-net", "label": "rockenhaus.net" },
+        { "check": "rockenhaus-www", "label": "www.rockenhaus.net" }
+      ] }
+    ]
+  },
   "checks": [
     { "name": "intro-apex", "url": "https://skyphusion.org/", "ok": [200, 301, 302, 308], "kind": "uptime" },
     { "name": "intro-www", "url": "https://www.skyphusion.org/", "ok": [200, 301, 302, 308], "kind": "uptime" },
