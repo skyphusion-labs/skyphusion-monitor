@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.7
+
 ### Security
 
 - Host routing now fails closed (ERNST-MON160 finding 1). The full route table answers only on
