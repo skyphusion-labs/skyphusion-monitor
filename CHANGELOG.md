@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.9.5
+
+### Fixed
+
+- `COVER.workers-dev`: drop the `sb1114l-dbcopy` allowance (#161). The Worker was disabled and
+  deleted on 2026-12-04 (fleet-chezmoi#2675), and an allowance that names a missing script fails
+  the check by design. Config only: it reaches the live Worker on this tag deploy.
+
 ## v0.9.4
 
 ### Fixed
