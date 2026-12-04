@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Removed the two TEMPORARY workers.dev allowances for the fleet-chezmoi#2711 ingest benchmark
+  (`common-thread-bench`, `common-thread-bench-placed`). Both Workers were deleted at the
+  benchmark teardown on 2026-12-04 and read back 404, so the entries went stale
+  (`allowance-without-script`).
+
 ## v0.9.8
 
 ### Security
