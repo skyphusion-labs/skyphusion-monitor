@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.8
+
 ### Security
 
 Follow-up hardening from the ERNST-MON165 re-review of #165. All five findings were non-blocking.
@@ -17,6 +19,13 @@ Follow-up hardening from the ERNST-MON165 re-review of #165. All five findings w
 - `parseHistory` skips a `__proto__` key, so a KV value cannot set the prototype of a map.
   JSON output is unchanged.
 - A test holds that a bucket with `total < up` is dropped.
+
+### Fixed
+
+- `COVER.workers-dev`: declare `common-thread-bench`, `common-thread-bench-placed` (TEMPORARY,
+  fleet-chezmoi#2711 bench), `postern-canary-sender` (postern#987) and `wp-pc1202a` (WfP estate);
+  drop `wp-wc1202c`, `wp-wc1202r` and `wp-wc1202w`, which no longer exist (#170). The sweep had
+  failed since 2026-12-04, so `/health` read 503.
 
 ## v0.9.7
 
