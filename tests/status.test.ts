@@ -95,6 +95,33 @@ describe("parseHistory", () => {
     expect(parseHistory(null)).toEqual(emptyHistory());
     expect(parseHistory("{not json")).toEqual(emptyHistory());
     expect(parseHistory(JSON.stringify({ v: 2, days: {}, recent: {} }))).toEqual(emptyHistory());
+    expect(parseHistory(JSON.stringify({ v: 1, days: null, recent: {} }))).toEqual(emptyHistory());
+  });
+
+  it("round-trips a clean record unchanged", () => {
+    const h = foldRun(emptyHistory(), [{ name: "site", ok: true, status: 200, ms: 40 }], publicCheckNames(page), T0);
+    expect(parseHistory(JSON.stringify(h))).toEqual(h);
+  });
+
+  // ERNST-MON160 finding 3: a poisoned KV value must not reach the page as markup or crash it.
+  it("drops samples and buckets that are not finite numbers", () => {
+    const poisoned = {
+      v: 1, updated: T0,
+      days: { [dayKey(T0)]: { site: [1, 1, "<b>x</b>"], site2: [1, 2, 30] }, "<i>": { site: [1, 1, 1] } },
+      recent: { site: [[T0, 1, "<b>x</b>", 200], [T0, 1, 40, 200], [T0, 2, 40, 200], "junk", [1e20, 1, 40, 200]] },
+    };
+    const h = parseHistory(JSON.stringify(poisoned));
+    expect(h.recent.site).toEqual([[T0, 1, 40, 200]]);
+    expect(h.days[dayKey(T0)]).toEqual({ site2: [1, 2, 30] });
+    expect(h.days["<i>"]).toBeUndefined();
+    const html = renderStatusPage(summarize(page, h, T0, STALE), "https://example.invalid/repo");
+    expect(html).not.toContain("<b>x</b>");
+  });
+
+  it("does not crash the page on an out-of-range timestamp", () => {
+    const h = parseHistory(JSON.stringify({ v: 1, updated: 1e20, days: {}, recent: { site: [[1e20, 1, 40, 200]] } }));
+    expect(h.updated).toBe(0);
+    expect(() => renderStatusPage(summarize(page, h, T0, STALE), "https://example.invalid/repo")).not.toThrow();
   });
 });
 

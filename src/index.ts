@@ -845,10 +845,13 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const t = tunables(env);
     const url = new URL(req.url);
-    // monitor#133 review: the status hostname serves the page and nothing else. Without this,
-    // /health, the gated /run and any later route would also answer on a second public
-    // hostname, on the Worker that holds the alerting and Cloudflare read secrets.
-    if (isStatusHost(url.hostname, env)) {
+    // monitor#133: FAIL CLOSED by host. The full route table (/health, the gated /run, the
+    // dead-man relay, any later route) answers ONLY on the named monitor host. Every other host,
+    // status.skyphusion.org included, gets the two public status paths and 404 elsewhere. An
+    // unset or mistyped MONITOR_HOST therefore shrinks the surface; it never widens it.
+    // (ernst, ERNST-MON160 finding 1: the previous rule limited only an exact STATUS_HOST match,
+    // so a trailing-dot host reached /health.)
+    if (!isMonitorHost(url.hostname, env)) {
       if (url.pathname === "/" || url.pathname === "/api/status.json") {
         return await statusResponse(env, t, url.pathname === "/api/status.json", req.method);
       }
@@ -930,9 +933,17 @@ export default {
   },
 };
 
-export function isStatusHost(hostname: string, env: Env): boolean {
-  const want = (env.STATUS_HOST ?? "").trim().toLowerCase();
-  return !!want && hostname.toLowerCase() === want;
+/** Lower-case, and strip trailing dots: "Monitor.Example." and "monitor.example" are one host. */
+export function normalizeHost(h: string): string {
+  let s = h.trim().toLowerCase();
+  while (s.endsWith(".")) s = s.slice(0, -1);
+  return s;
+}
+
+/** True only for the named monitor host. Unset MONITOR_HOST = no host gets the full routes. */
+export function isMonitorHost(hostname: string, env: Env): boolean {
+  const want = normalizeHost(env.MONITOR_HOST ?? "");
+  return !!want && normalizeHost(hostname) === want;
 }
 
 // monitor#133: the public status page and its JSON. GET/HEAD only.

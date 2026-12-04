@@ -27,6 +27,7 @@ async function runCert(over: { token?: string; sendOk?: boolean } = {}): Promise
     CF_CERT_READ_TOKEN: over.token,
     RETRY_DELAY_MS: "1",
     MONITOR_STATE: store,
+    MONITOR_HOST: "monitor.invalid", // /health answers only on the named monitor host (#133)
   } as unknown as Env;
   vi.stubGlobal("fetch", async (url: string) => {
     const u = String(url);

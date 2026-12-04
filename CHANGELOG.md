@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Security
+
+- Host routing now fails closed (ERNST-MON160 finding 1). The full route table answers only on
+  `MONITOR_HOST` (`monitor.skyphusion.org`); every other host gets `/` and `/api/status.json`
+  and 404 elsewhere. The old rule limited only an exact `STATUS_HOST` match, so
+  `status.skyphusion.org.` (trailing dot) reached `/health`. `STATUS_HOST` is removed.
+- The status history read from KV is sanitized (finding 3). Non-numeric or out-of-range values
+  are dropped before render, so a bad KV value cannot put markup in the page or 500 it.
+- The `wrangler.toml` pin test ignores commented-out lines (finding 2).
+
 ## v0.9.6
 
 ### Added
