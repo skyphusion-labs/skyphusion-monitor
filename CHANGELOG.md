@@ -11,6 +11,18 @@
 - The status history read from KV is sanitized (finding 3). Non-numeric or out-of-range values
   are dropped before render, so a bad KV value cannot put markup in the page or 500 it.
 - The `wrangler.toml` pin test ignores commented-out lines (finding 2).
+- Follow-up hardening from the ERNST-MON165 re-review (all five findings were non-blocking):
+  - Tests hold the host compare exact. `evilmonitor.example.test` and
+    `monitor.example.test.evil.test` get 404 on `/health`, so a suffix or prefix compare fails CI.
+  - The `wrangler.toml` pin test reads TOML tables. It accepts `MONITOR_HOST` only in the
+    top-level `[vars]` table, and custom-domain routes only at the top level. A var moved under
+    `[env.x.vars]` now fails CI.
+  - `parseHistory` refuses a raw value over 1,000,000 characters and returns an empty history.
+    Real history is tens of kB. `foldRun` now drops day keys dated after today, as well as days
+    before the 90-day window.
+  - `parseHistory` skips a `__proto__` key, so a KV value cannot set the prototype of a map.
+    JSON output is unchanged.
+  - A test holds that a bucket with `total < up` is dropped.
 
 ## v0.9.6
 
