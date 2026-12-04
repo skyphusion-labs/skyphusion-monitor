@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.6
+
 ### Added
 
 - Public status page on `status.skyphusion.org` (#133). `/` renders the allowlisted uptime
