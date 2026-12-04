@@ -7,12 +7,13 @@
 // is a wrangler var with a safe default (src/config.ts). No estate hostname or
 // magic number belongs here.
 import type { Env } from "./env";
-import { loadChecks, loadWorkersDevPolicy, tunables, type Tunables } from "./config";
+import { loadChecks, loadStatusPage, loadWorkersDevPolicy, tunables, type Tunables } from "./config";
+import { foldRun, HISTORY_KEY, parseHistory, publicCheckNames, renderStatusPage, STATUS_CSP, summarize } from "./status";
 import { assessResponse, type CheckConfig, type CheckKind } from "./validate";
 import { assessWorkersDevCoverage, coverageSignature, summarizeCoverage, type SubdomainState } from "./coverage";
 import { assessSchedule, parseRepo, type ScheduleCounts } from "./schedule";
 
-interface Result { name: string; kind: CheckKind; url: string; status: number | null; expected: number[]; ok: boolean; reason?: string; note?: string }
+interface Result { name: string; kind: CheckKind; url: string; status: number | null; expected: number[]; ok: boolean; reason?: string; note?: string; ms?: number }
 
 // --- Linear string scanners (js/polynomial-redos, CodeQL high) ----------------------------------
 // FOUR quadratic regexes lived in this file and all four are replaced by the two scanners below.
@@ -108,15 +109,16 @@ export function isSickFromLastRun(last: {
 async function attemptCheck(c: CheckConfig, t: Tunables): Promise<Result> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), c.timeoutMs ?? t.fetchTimeoutMs);
+  const started = Date.now();
   try {
     const res = await fetch(c.url, { method: "GET", redirect: "manual", signal: ctrl.signal,
       headers: { "user-agent": t.userAgent } });
     // Read the body only when a marker assertion needs it.
     const body = c.bodyMustNotInclude?.length || c.bodyMustInclude?.length ? await res.text().catch(() => "") : "";
     const a = assessResponse(c, res.status, (h) => res.headers.get(h), body);
-    return { name: c.name, kind: c.kind, url: c.url, status: res.status, expected: c.ok, ok: a.ok, reason: a.reason, note: c.note };
+    return { name: c.name, kind: c.kind, url: c.url, status: res.status, expected: c.ok, ok: a.ok, reason: a.reason, note: c.note, ms: Date.now() - started };
   } catch (e) {
-    return { name: c.name, kind: c.kind, url: c.url, status: null, expected: c.ok, ok: false, reason: String(e), note: c.note };
+    return { name: c.name, kind: c.kind, url: c.url, status: null, expected: c.ok, ok: false, reason: String(e), note: c.note, ms: Date.now() - started };
   } finally {
     clearTimeout(timer);
   }
@@ -296,6 +298,23 @@ async function recordRun(env: Env, results: Result[], alertingMute: boolean): Pr
       failReasons: fails.map(f => `${f.name}: ${f.reason ?? `status ${f.status}`}`) }),
     { expirationTtl: 86_400 });
 }
+
+// monitor#133: fold this run into the public status history. Only the allowlisted uptime
+// checks are kept (foldRun enforces it). One KV put per run. A failure here never touches
+// the probe verdict, alerting or the dead-man: the page is a view, not a control.
+async function recordHistory(env: Env, results: Result[], now = Date.now()): Promise<void> {
+  const { page } = loadStatusPage();
+  if (!page) return;
+  try {
+    const h = parseHistory(await env.MONITOR_STATE.get(HISTORY_KEY));
+    const next = foldRun(h, results, publicCheckNames(page), now);
+    await env.MONITOR_STATE.put(HISTORY_KEY, JSON.stringify(next));
+  } catch (e) {
+    console.log("status history: write failed", String(e));
+  }
+}
+
+const REPO_URL = "https://github.com/skyphusion-labs/skyphusion-monitor";
 
 // monitor#42 fail-closed: an invalid/missing probe inventory must never become a
 // silent empty run. Record it (flips /health RED via posture=1) and page ONCE
@@ -740,6 +759,7 @@ export default {
     const sent = alertFails.length > 0 ? await alert(env, alertFails) : null;
     const alertingMute = !alertTransport(env) || (sent === null ? (await readDelivery(env))?.ok === false : !sent);
     ctx.waitUntil(recordRun(env, results, alertingMute));
+    ctx.waitUntil(recordHistory(env, results, now));
     ctx.waitUntil(maybeCheckCerts(env, t, now)); // monitor#3 part 2: daily-gated inside
     // scheduled dead-man (monitor#3 part 1): reaching here means the cron FIRED and the run
     // COMPLETED -> ping the HC.io check so it does not page. This signals MONITOR liveness,
@@ -889,8 +909,29 @@ export default {
         && (f.name !== SCHEDULE_CHECK_NAME || schedule.alertable));
       const alertingMute = !alertTransport(env) || (alertFails.length > 0 && !(await alert(env, alertFails)));
       await recordRun(env, results, alertingMute);
+      await recordHistory(env, results, now);
       return Response.json({ failures: fails.length, alertingMute, results }, { headers: { "cache-control": "no-store" } });
+    }
+    if (url.pathname === "/" || url.pathname === "/api/status.json") {
+      return await statusResponse(env, t, url.pathname === "/api/status.json", req.method);
     }
     return new Response("skyphusion-monitor", { status: 200 });
   },
 };
+
+// monitor#133: the public status page and its JSON. GET/HEAD only. Short edge cache: the data
+// changes every 5 minutes, and the page must not turn every visitor into a KV read.
+async function statusResponse(env: Env, t: Tunables, json: boolean, method: string): Promise<Response> {
+  if (method !== "GET" && method !== "HEAD") return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
+  const { page } = loadStatusPage();
+  if (!page) return new Response("skyphusion-monitor", { status: 200 });
+  const now = Date.now();
+  const s = summarize(page, parseHistory(await env.MONITOR_STATE.get(HISTORY_KEY)), now, t.healthStaleMs);
+  const common = { "cache-control": "public, max-age=60", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
+  if (json) {
+    return Response.json(s, { headers: { ...common, "access-control-allow-origin": "*" } });
+  }
+  return new Response(renderStatusPage(s, REPO_URL), {
+    headers: { ...common, "content-type": "text/html; charset=utf-8", "content-security-policy": STATUS_CSP },
+  });
+}

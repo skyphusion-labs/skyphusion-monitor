@@ -58,7 +58,9 @@ Two kinds:
     longer resolves is not a dormant check; it is a permanent guaranteed failure, and a board
     that is always red is how a real outage gets lost. The 2026-09-25 rebuild dropped nine
     such checks (auth, ntfy, analytics, chat, chat-plus, search, grafana, all NXDOMAIN on two
-    resolvers, plus the status board whose DNS record still resolves to a CF 530).
+    resolvers, plus the status board whose DNS record then resolved to a CF 530). On 2026-12-04
+    `status.skyphusion.org` was NXDOMAIN with no record in the zone. It now serves this Worker's
+    public status page (see "Status page" below).
 
 ### Adding or changing a check (one place)
 
@@ -79,6 +81,33 @@ Operational knobs are wrangler `[vars]` with safe in-code defaults (`src/config.
 Remove a dead hostname from `config/monitors.json`. Before that change lands, grep the estate for the hostname. File an issue in each repo that still names it. A shipped client matters most, because an app-store build is not fixed by a deploy.
 
 Do not add that grep to this repo's CI. A failure in another repo is not a failure this repo can repair.
+
+## Status page (monitor#133)
+
+`status.skyphusion.org` serves a public status page from this Worker. It is a view of the
+results the cron already measures. It is not a second checker.
+
+- `/` is the HTML page. `/api/status.json` is the same data as JSON. Both are GET only, cached
+  60 seconds at the edge, and read one KV key.
+- Each surface shows its state, its last response time, the last 50 results (about 4 hours),
+  uptime for 24 hours, 7 days and 30 days, average response time, and a 90-day daily bar.
+- The page shows ONLY the uptime checks named in `statusPage` in `config/monitors.json`, under
+  the label given there. Validation refuses a posture check in that list. An unknown or
+  repeated name makes the block invalid, and an invalid block shows no page.
+- The page never shows a probe URL, a failure reason, or a check name.
+- When the last recorded run is older than `HEALTH_STALE_MIN`, the banner says "Status unknown",
+  not "operational".
+- Each cron run writes one more KV key (`status-history`), so about 288 more KV writes a day.
+  A failed write is logged and never changes the probe verdict, alerting or the dead-man.
+
+**Limit:** the page runs on Cloudflare. A Cloudflare-wide outage takes it down with the
+surfaces it reports. An off-Cloudflare probe for that case is a separate piece of work.
+
+Design ideas (no code) come from UptimeFlare (Apache 2.0, active in 2026-10) and
+cf-workers-status-page (MIT, last commit 2023-06). Gatus is the model for the recent-results bar.
+UptimeFlare was considered as a replacement and declined: its Telegram path is a generic
+webhook with the bot token in its config file, it cannot assert a response header, and it has
+none of the posture, coverage or mute controls in this Worker.
 
 ## Alerting
 Sends to **Telegram**, via the bot Conrad already runs (`skyphusion-gatus`), ONLY when a check
@@ -163,7 +192,7 @@ persisted-outcome read turns three tests red.
   | `CF_WORKERS_READ_TOKEN` + `CF_ACCOUNT_ID` | **yes** | `COVER.workers-dev` fails CLOSED and pages hourly; deliberate, since an absent credential must not read as "nothing exposed" |
   | `CF_CERT_READ_TOKEN` | no | cert-expiry probe reports `cert.probeError` on `/health` (info-only) |
   | `HC_DEADMAN_PING_URL` | **no, currently DORMANT** | `email()` no-ops. Its sender was a fleet cron (`mail-relay-deadman.sh`) that no longer exists, so setting it would create a check that can only page. Leave unset until a replacement sender exists. |
-- Cron `*/5 * * * *`. Cron primary; also public host `monitor.skyphusion.org`; `/health` + gated `/run?key=` exist if a route is added.
+- Cron `*/5 * * * *`. Cron primary; public hosts `monitor.skyphusion.org` and `status.skyphusion.org`. `/` and `/api/status.json` serve the status page; `/health` and gated `/run?key=` are on both hosts.
 
 ## TLS cert-expiry probe (monitor#3 part 2)
 Workers `fetch` cannot read the peer cert, so expiry comes from the CF API instead: a daily

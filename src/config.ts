@@ -6,6 +6,7 @@
 import type { Env } from "./env";
 import { type CheckConfig, validateChecks } from "./validate";
 import { type WorkersDevPolicy, validateWorkersDevPolicy } from "./coverage";
+import { type StatusPageConfig, validateStatusPage } from "./status";
 import monitorsJson from "../config/monitors.json";
 
 export interface LoadedConfig {
@@ -36,6 +37,24 @@ export function loadWorkersDevPolicy(): LoadedPolicy {
   if (raw === undefined) return { policy: { allowed: [] }, errors: ["workersDev block missing from config/monitors.json"] };
   const errors = validateWorkersDevPolicy(raw);
   return { policy: errors.length ? { allowed: [] } : (raw as WorkersDevPolicy), errors };
+}
+
+export interface LoadedStatusPage {
+  /** null = no statusPage block, or an invalid one (see errors). */
+  page: StatusPageConfig | null;
+  errors: string[];
+}
+
+/**
+ * The public status page allowlist (monitor#133). Absent = no page. Invalid = no page and
+ * an error: a bad allowlist must never fall back to "show everything". It does not fail the
+ * probe run, because the page is a view and the probes are the control.
+ */
+export function loadStatusPage(checks: CheckConfig[] = loadChecks().checks): LoadedStatusPage {
+  const raw = (monitorsJson as { statusPage?: unknown }).statusPage;
+  if (raw === undefined) return { page: null, errors: [] };
+  const errors = validateStatusPage(raw, checks);
+  return { page: errors.length ? null : (raw as StatusPageConfig), errors };
 }
 
 export interface Tunables {
