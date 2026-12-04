@@ -83,7 +83,8 @@ export interface Env {
   SCHEDULE_SWEEP_INTERVAL_MIN?: string;   // CI schedule liveness sweep cadence (default 360)
   DEADMAN_FROM?: string;             // allowed envelope sender for the delivery dead-man
   PROBE_USER_AGENT?: string;         // probe User-Agent override
-  // monitor#133: the public status hostname. On this host the Worker serves ONLY / and
-  // /api/status.json and answers 404 to every other path. Unset = no host is limited.
-  STATUS_HOST?: string;              // var
+  // monitor#133: the ONE hostname that gets the full route table (/health, /run, ...). Every
+  // other host serves only / and /api/status.json. Unset = every host is status-only (fails
+  // closed). For `npm run dev`, set it to localhost in .dev.vars to reach /health and /run.
+  MONITOR_HOST?: string;             // var
 }

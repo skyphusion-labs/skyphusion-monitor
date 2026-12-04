@@ -88,9 +88,15 @@ Do not add that grep to this repo's CI. A failure in another repo is not a failu
 results the cron already measures. It is not a second checker.
 
 - `/` is the HTML page. `/api/status.json` is the same data as JSON. Both are GET or HEAD only.
-- On `status.skyphusion.org` (the `STATUS_HOST` var) the Worker serves ONLY those two paths and
-  answers 404 to every other path, `/health` and `/run` included. CI holds `STATUS_HOST` set and
-  equal to a custom-domain route, because an unset var would lift the limit.
+- Host routing fails closed. The full route table (`/health`, `/run`, and any later route)
+  answers ONLY on the `MONITOR_HOST` var (`monitor.skyphusion.org`). Every other host,
+  `status.skyphusion.org` included, serves those two paths and answers 404 to every other path.
+  The compare ignores case and trailing dots. An unset or mistyped `MONITOR_HOST` makes every
+  host status-only, so it shrinks the surface and never widens it. CI holds `MONITOR_HOST` set
+  and equal to an uncommented custom-domain route, so `/health` stays reachable.
+- For `npm run dev`, put `MONITOR_HOST=localhost` in `.dev.vars` to reach `/health` and `/run`.
+- History read from KV is sanitized: a sample or bucket that is not a finite number is dropped,
+  so a bad KV value cannot put markup in the page or crash it.
 - Caching: `cache-control: max-age=60` is a browser cache only. The one KV read uses
   `cacheTtl: 60`, so each Cloudflare location holds the value up to 60 seconds. The page can
   lag the last run by up to that minute.

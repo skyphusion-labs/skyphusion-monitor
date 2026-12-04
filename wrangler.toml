@@ -92,6 +92,7 @@ WORKERSDEV_SWEEP_INTERVAL_MIN = "60"
 # deploy.yml sets both on every tag deploy from GitHub secrets; nothing to put by hand.
 SCHEDULE_SWEEP_INTERVAL_MIN = "360"
 DEADMAN_FROM = "noreply@skyphusion.org"
-# monitor#133: the status hostname serves / and /api/status.json ONLY; every other path is 404
-# there. Must match the status.skyphusion.org route above.
-STATUS_HOST = "status.skyphusion.org"
+# monitor#133: the ONLY hostname that serves the full route table (/health, /run, ...). Every
+# other host, status.skyphusion.org included, serves / and /api/status.json only. Fails closed:
+# unset or mistyped, every host is status-only. Must match the monitor.skyphusion.org route above.
+MONITOR_HOST = "monitor.skyphusion.org"

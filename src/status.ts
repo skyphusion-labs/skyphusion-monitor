@@ -74,15 +74,59 @@ export function emptyHistory(): StatusHistory {
   return { v: 1, updated: 0, days: {}, recent: {} };
 }
 
+function finite(x: unknown): number | null {
+  const n = typeof x === "number" ? x : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+/** A timestamp Date can format; toISOString() throws outside +-8.64e15 and would 500 the page. */
+function timestamp(x: unknown): number | null {
+  const n = finite(x);
+  return n !== null && n >= 0 && n <= 8.64e15 ? n : null;
+}
+
+/**
+ * Parse AND sanitize. Every number the renderer prints comes from here, so a sample or bucket
+ * that is not a finite number is dropped, never passed through (ernst, ERNST-MON160 finding 3:
+ * a poisoned KV value put raw markup into the page). A non-number is not coerced into one:
+ * a string "40" is as foreign to this record as "<b>".
+ */
 export function parseHistory(raw: string | null): StatusHistory {
   if (!raw) return emptyHistory();
+  let h: StatusHistory;
   try {
-    const h = JSON.parse(raw) as StatusHistory;
-    if (h?.v !== 1 || typeof h.days !== "object" || typeof h.recent !== "object") return emptyHistory();
-    return h;
+    h = JSON.parse(raw) as StatusHistory;
   } catch {
     return emptyHistory();
   }
+  if (h?.v !== 1 || typeof h.days !== "object" || h.days === null || typeof h.recent !== "object" || h.recent === null) {
+    return emptyHistory();
+  }
+  const out = emptyHistory();
+  out.updated = timestamp(h.updated) ?? 0;
+  for (const [day, checks] of Object.entries(h.days)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || typeof checks !== "object" || checks === null) continue;
+    const clean: Record<string, DayBucket> = {};
+    for (const [name, b] of Object.entries(checks)) {
+      if (!Array.isArray(b)) continue;
+      const [up, total, ms] = [finite(b[0]), finite(b[1]), finite(b[2])];
+      if (up === null || total === null || ms === null || up < 0 || total < up) continue;
+      clean[name] = [up, total, ms];
+    }
+    out.days[day] = clean;
+  }
+  for (const [name, samples] of Object.entries(h.recent)) {
+    if (!Array.isArray(samples)) continue;
+    const clean: Sample[] = [];
+    for (const s of samples) {
+      if (!Array.isArray(s)) continue;
+      const [ts, ms, status] = [timestamp(s[0]), finite(s[2]), finite(s[3])];
+      if (ts === null || ms === null || status === null || (s[1] !== 0 && s[1] !== 1)) continue;
+      clean.push([ts, s[1], ms, status]);
+    }
+    out.recent[name] = clean.slice(-RECENT_SAMPLES);
+  }
+  return out;
 }
 
 export function dayKey(ts: number): string {

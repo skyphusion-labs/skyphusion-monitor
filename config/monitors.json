@@ -33,7 +33,7 @@
     ]
   },
   "statusPage": {
-    "$comment": "PUBLIC status page allowlist (monitor#133), served at / on status.skyphusion.org. Only the checks named here are recorded to the public history and shown, under the label given. Posture checks are REFUSED by validation (src/status.ts validateStatusPage): a public board that reports an open Access gate is an attack signal. An unknown or repeated check name makes the whole block invalid, and an invalid block shows NO page rather than every check. The page never shows a probe URL or a failure reason.",
+    "$comment": "PUBLIC status page allowlist (monitor#133), served at / on status.skyphusion.org. Only the checks named here are recorded to the public history and shown, under the label given. Posture checks are REFUSED by validation (src/status.ts validateStatusPage): a public board that reports an open Access gate is an attack signal. An unknown or repeated check name makes the whole block invalid, and an invalid block shows NO page rather than every check. The page never shows a probe URL or a failure reason. ACCEPTED (ERNST-MON160 finding 4): playground is kind uptime but asserts x-content-type-options, so a header regression shows play as down on the public page. That header is visible to anyone, so nothing leaks; the public signal is just stricter than reachability.",
     "title": "Skyphusion Labs status",
     "groups": [
       { "name": "Skyphusion", "components": [
