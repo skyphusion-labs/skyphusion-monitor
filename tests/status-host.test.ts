@@ -37,6 +37,12 @@ describe("status-only hosts (every host but the monitor host)", () => {
     expect((await call("https://status.example.test./run?key=k")).status).toBe(404);
   });
 
+  // ERNST-MON165 finding 1: a suffix or prefix compare would let these through.
+  it("limits a lookalike host that contains the monitor host", async () => {
+    expect((await call("https://evilmonitor.example.test/health")).status).toBe(404);
+    expect((await call("https://monitor.example.test.evil.test/health")).status).toBe(404);
+  });
+
   it("limits a host it has never heard of", async () => {
     expect((await call("https://surprise.example.test/health")).status).toBe(404);
   });
@@ -84,15 +90,61 @@ describe("fail closed", () => {
 
 // Fail-closed makes an unset var safe, but it would also make /health unreachable. CI holds
 // MONITOR_HOST set and equal to a live (uncommented) custom-domain route. ERNST-MON160 finding 2:
-// the old regex also matched a commented-out route line.
+// the old regex also matched a commented-out route line. ERNST-MON165 finding 2: the old regex
+// also matched MONITOR_HOST in any TOML table, so a var moved under [env.x.vars] (and gone from
+// the top level) stayed green. The reader below tracks the current table header.
+
+/** Uncommented lines of a TOML file, each tagged with the table it is in ("" = top level). */
+function tomlLines(toml: string): Array<{ table: string; line: string }> {
+  let table = "";
+  const out: Array<{ table: string; line: string }> = [];
+  for (const raw of toml.split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const header = /^\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/.exec(line);
+    if (header) { table = header[1]; continue; }
+    out.push({ table, line });
+  }
+  return out;
+}
+
+/** MONITOR_HOST from the top-level [vars] table only. */
+function pinnedHost(toml: string): string | undefined {
+  for (const { table, line } of tomlLines(toml)) {
+    const m = /^MONITOR_HOST\s*=\s*"([^"]+)"/.exec(line);
+    if (m && table === "vars") return m[1];
+  }
+  return undefined;
+}
+
+/** Custom-domain route patterns from the top level only. */
+function customDomains(toml: string): string[] {
+  const top = tomlLines(toml).filter((l) => l.table === "").map((l) => l.line).join("\n");
+  return [...top.matchAll(/pattern\s*=\s*"([^"]+)",\s*custom_domain\s*=\s*true/g)].map((m) => m[1]);
+}
+
 describe("wrangler.toml MONITOR_HOST", () => {
-  const live = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8")
-    .split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
+  const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
 
   it("is set, and names an uncommented custom-domain route of this Worker", () => {
-    const host = /^MONITOR_HOST\s*=\s*"([^"]+)"/m.exec(live)?.[1];
-    expect(host, "MONITOR_HOST var missing from wrangler.toml").toBeTruthy();
-    const routes = [...live.matchAll(/pattern\s*=\s*"([^"]+)",\s*custom_domain\s*=\s*true/g)].map((m) => m[1]);
-    expect(routes).toContain(host);
+    const host = pinnedHost(toml);
+    expect(host, "MONITOR_HOST var missing from the top-level [vars] table of wrangler.toml").toBeTruthy();
+    expect(customDomains(toml)).toContain(host);
+  });
+
+  it("reads MONITOR_HOST only from the top-level [vars] table", () => {
+    const route = 'routes = [\n  { pattern = "m.example.test", custom_domain = true }\n]\n';
+    expect(pinnedHost(`${route}[vars]\nMONITOR_HOST = "m.example.test"\n`)).toBe("m.example.test");
+    expect(pinnedHost(`${route}[vars]\n# MONITOR_HOST = "m.example.test"\n`)).toBeUndefined();
+    expect(pinnedHost(`${route}[env.x.vars]\nMONITOR_HOST = "m.example.test"\n`)).toBeUndefined();
+    expect(pinnedHost(`${route}[vars]\nA = "1"\n[env.x.vars]\nMONITOR_HOST = "m.example.test"\n`)).toBeUndefined();
+    expect(pinnedHost(`${route}[observability]\nMONITOR_HOST = "m.example.test"\n`)).toBeUndefined();
+    expect(pinnedHost(`MONITOR_HOST = "m.example.test"\n${route}`)).toBeUndefined();
+  });
+
+  it("reads custom-domain routes only from the top level", () => {
+    expect(customDomains('routes = [\n  { pattern = "m.example.test", custom_domain = true }\n]\n')).toEqual(["m.example.test"]);
+    expect(customDomains('[env.x]\nroutes = [\n  { pattern = "m.example.test", custom_domain = true }\n]\n')).toEqual([]);
+    expect(customDomains('routes = [\n  # { pattern = "m.example.test", custom_domain = true }\n]\n')).toEqual([]);
   });
 });
