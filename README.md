@@ -101,7 +101,10 @@ results the cron already measures. It is not a second checker.
   A failed write is logged and never changes the probe verdict, alerting or the dead-man.
 
 **Limit:** the page runs on Cloudflare. A Cloudflare-wide outage takes it down with the
-surfaces it reports. An off-Cloudflare probe for that case is a separate piece of work.
+surfaces it reports. The alert for that case comes from off Cloudflare: the cron stops, the
+`HC_CRON_PING_URL` ping stops, and Healthchecks.io pages. No second off-Cloudflare probe is
+added, so during such an outage the public page is dark and the page to the operator still
+goes out.
 
 Design ideas (no code) come from UptimeFlare (Apache 2.0, active in 2026-10) and
 cf-workers-status-page (MIT, last commit 2023-06). Gatus is the model for the recent-results bar.
