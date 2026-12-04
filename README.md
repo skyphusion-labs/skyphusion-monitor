@@ -87,8 +87,13 @@ Do not add that grep to this repo's CI. A failure in another repo is not a failu
 `status.skyphusion.org` serves a public status page from this Worker. It is a view of the
 results the cron already measures. It is not a second checker.
 
-- `/` is the HTML page. `/api/status.json` is the same data as JSON. Both are GET only, cached
-  60 seconds at the edge, and read one KV key.
+- `/` is the HTML page. `/api/status.json` is the same data as JSON. Both are GET or HEAD only.
+- On `status.skyphusion.org` (the `STATUS_HOST` var) the Worker serves ONLY those two paths and
+  answers 404 to every other path, `/health` and `/run` included. CI holds `STATUS_HOST` set and
+  equal to a custom-domain route, because an unset var would lift the limit.
+- Caching: `cache-control: max-age=60` is a browser cache only. The one KV read uses
+  `cacheTtl: 60`, so each Cloudflare location holds the value up to 60 seconds. The page can
+  lag the last run by up to that minute.
 - Each surface shows its state, its last response time, the last 50 results (about 4 hours),
   uptime for 24 hours, 7 days and 30 days, average response time, and a 90-day daily bar.
 - The page shows ONLY the uptime checks named in `statusPage` in `config/monitors.json`, under
@@ -195,7 +200,7 @@ persisted-outcome read turns three tests red.
   | `CF_WORKERS_READ_TOKEN` + `CF_ACCOUNT_ID` | **yes** | `COVER.workers-dev` fails CLOSED and pages hourly; deliberate, since an absent credential must not read as "nothing exposed" |
   | `CF_CERT_READ_TOKEN` | no | cert-expiry probe reports `cert.probeError` on `/health` (info-only) |
   | `HC_DEADMAN_PING_URL` | **no, currently DORMANT** | `email()` no-ops. Its sender was a fleet cron (`mail-relay-deadman.sh`) that no longer exists, so setting it would create a check that can only page. Leave unset until a replacement sender exists. |
-- Cron `*/5 * * * *`. Cron primary; public hosts `monitor.skyphusion.org` and `status.skyphusion.org`. `/` and `/api/status.json` serve the status page; `/health` and gated `/run?key=` are on both hosts.
+- Cron `*/5 * * * *`. Cron primary; public hosts `monitor.skyphusion.org` and `status.skyphusion.org`. `/` and `/api/status.json` serve the status page on both. `/health` and gated `/run?key=` are on `monitor.skyphusion.org` only.
 
 ## TLS cert-expiry probe (monitor#3 part 2)
 Workers `fetch` cannot read the peer cert, so expiry comes from the CF API instead: a daily

@@ -302,6 +302,8 @@ async function recordRun(env: Env, results: Result[], alertingMute: boolean): Pr
 // monitor#133: fold this run into the public status history. Only the allowlisted uptime
 // checks are kept (foldRun enforces it). One KV put per run. A failure here never touches
 // the probe verdict, alerting or the dead-man: the page is a view, not a control.
+// Read-modify-write on one key from both the cron and /run: a rare overlap loses one sample.
+// That is acceptable for a view.
 async function recordHistory(env: Env, results: Result[], now = Date.now()): Promise<void> {
   const { page } = loadStatusPage();
   if (!page) return;
@@ -843,6 +845,15 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const t = tunables(env);
     const url = new URL(req.url);
+    // monitor#133 review: the status hostname serves the page and nothing else. Without this,
+    // /health, the gated /run and any later route would also answer on a second public
+    // hostname, on the Worker that holds the alerting and Cloudflare read secrets.
+    if (isStatusHost(url.hostname, env)) {
+      if (url.pathname === "/" || url.pathname === "/api/status.json") {
+        return await statusResponse(env, t, url.pathname === "/api/status.json", req.method);
+      }
+      return new Response("not found", { status: 404, headers: { "cache-control": "public, max-age=60" } });
+    }
     if (url.pathname === "/health") {
       // Gatus polls this: 200 = healthy, 503 = monitor stale (cron stopped = dead-man)
       // or the last run had failures. Counts only -- never leak check names.
@@ -919,14 +930,22 @@ export default {
   },
 };
 
-// monitor#133: the public status page and its JSON. GET/HEAD only. Short edge cache: the data
-// changes every 5 minutes, and the page must not turn every visitor into a KV read.
+export function isStatusHost(hostname: string, env: Env): boolean {
+  const want = (env.STATUS_HOST ?? "").trim().toLowerCase();
+  return !!want && hostname.toLowerCase() === want;
+}
+
+// monitor#133: the public status page and its JSON. GET/HEAD only.
+// Caching, stated exactly: `cache-control: max-age=60` is a BROWSER cache; a Worker response
+// is not stored at the Cloudflare edge by that header. The KV read uses `cacheTtl: 60`, so each
+// Cloudflare location holds the value up to 60 seconds and most visitors do not reach central
+// KV. The page can lag the last run by up to that minute, well inside the stale window.
 async function statusResponse(env: Env, t: Tunables, json: boolean, method: string): Promise<Response> {
   if (method !== "GET" && method !== "HEAD") return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
   const { page } = loadStatusPage();
   if (!page) return new Response("skyphusion-monitor", { status: 200 });
   const now = Date.now();
-  const s = summarize(page, parseHistory(await env.MONITOR_STATE.get(HISTORY_KEY)), now, t.healthStaleMs);
+  const s = summarize(page, parseHistory(await env.MONITOR_STATE.get(HISTORY_KEY, { cacheTtl: 60 })), now, t.healthStaleMs);
   const common = { "cache-control": "public, max-age=60", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
   if (json) {
     return Response.json(s, { headers: { ...common, "access-control-allow-origin": "*" } });
