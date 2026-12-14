@@ -10,7 +10,7 @@ import type { Env } from "./env";
 import { loadChecks, loadStatusPage, loadWorkersDevPolicy, tunables, type Tunables } from "./config";
 import { foldRun, HISTORY_KEY, parseHistory, publicCheckNames, renderStatusPage, STATUS_CSP, summarize } from "./status";
 import { assessResponse, type CheckConfig, type CheckKind } from "./validate";
-import { assessWorkersDevCoverage, coverageSignature, summarizeCoverage, type SubdomainState } from "./coverage";
+import { assessWorkersDevCoverage, coverageSignature, prefixExposedWorkers, summarizeCoverage, type SubdomainState } from "./coverage";
 import { assessSchedule, parseRepo, type ScheduleCounts } from "./schedule";
 
 interface Result { name: string; kind: CheckKind; url: string; status: number | null; expected: number[]; ok: boolean; reason?: string; note?: string; ms?: number }
@@ -582,7 +582,7 @@ async function sweepWorkersDev(env: Env, now: number): Promise<CoverageState> {
     allowed: policy.allowed.length,
     enabled: states.filter((s) => s.enabled).length,
     sig: coverageSignature(findings),
-    summary: summarizeCoverage(findings, states.length),
+    summary: summarizeCoverage(findings, states.length, prefixExposedWorkers(states, policy)),
   };
 }
 
