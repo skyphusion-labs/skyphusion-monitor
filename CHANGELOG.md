@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v0.9.10
+
+### Fixed
+
+- The `COVER.workers-dev` posture check stops paging a false `[SEC]` posture regression for
+  WordPress dev Workers (#177). A new `workersDev.allowedPrefixes` list allows every Worker whose
+  name starts with `wp-` (fc#2079). A prefix entry never goes stale and never reports a deleted
+  Worker. The stale `wp-pc1202a` entry (Worker deleted) is gone.
+- Limit: any `wp-*` Worker can enable workers.dev or preview URLs with no page. The `/run`
+  coverage summary names each exposed Worker that rides a prefix.
+
 ## v0.9.9
 
 ### Fixed
