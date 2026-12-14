@@ -42,8 +42,22 @@ export interface WorkersDevAllowance {
   coverage: string;
 }
 
+/**
+ * A PREFIX allowance: every Worker whose name starts with `prefix` may answer on
+ * workers.dev. For an estate whose Workers churn by design (the WordPress /
+ * Workers-for-Platforms estate, fc#2079), where an exact entry per Worker made
+ * every create and every delete page as a posture regression. A prefix entry
+ * never goes stale and never names a missing Worker; that is the trade.
+ */
+export interface WorkersDevPrefixAllowance {
+  prefix: string;
+  reason: string;
+  coverage: string;
+}
+
 export interface WorkersDevPolicy {
   allowed: WorkersDevAllowance[];
+  allowedPrefixes?: WorkersDevPrefixAllowance[];
 }
 
 export interface CoverageFinding {
@@ -61,6 +75,9 @@ export type CoverageCode =
   | "allowance-without-script";
 
 const SCRIPT_RE = /^[a-z0-9][a-z0-9._-]*$/;
+// A prefix must end in "-" and have at least two characters before it, so a
+// typo cannot widen it to the whole account ("" or "w" would match everything).
+const PREFIX_RE = /^[a-z0-9][a-z0-9._-]+-$/;
 
 /** Static validation of the allowance policy. Non-empty = the inventory is unusable. */
 export function validateWorkersDevPolicy(raw: unknown): string[] {
@@ -86,6 +103,29 @@ export function validateWorkersDevPolicy(raw: unknown): string[] {
     if (typeof e.reason !== "string" || !e.reason.trim()) errors.push(`${where}: missing reason`);
     if (typeof e.coverage !== "string" || !e.coverage.trim()) errors.push(`${where}: missing coverage pointer`);
   });
+  const prefixes = (raw as { allowedPrefixes?: unknown }).allowedPrefixes;
+  if (prefixes === undefined) return errors;
+  if (!Array.isArray(prefixes)) return [...errors, "workersDev.allowedPrefixes is not an array"];
+  const seenP = new Set<string>();
+  prefixes.forEach((a, i) => {
+    const e = a as Partial<WorkersDevPrefixAllowance>;
+    const where = `workersDev.allowedPrefixes[${i}]${typeof e?.prefix === "string" ? ` (${e.prefix})` : ""}`;
+    if (typeof e?.prefix !== "string" || !PREFIX_RE.test(e.prefix)) {
+      errors.push(`${where}: invalid prefix (must match ${PREFIX_RE.source})`);
+      return;
+    }
+    if (seenP.has(e.prefix)) errors.push(`${where}: duplicate prefix`);
+    seenP.add(e.prefix);
+    if (typeof e.reason !== "string" || !e.reason.trim()) errors.push(`${where}: missing reason`);
+    if (typeof e.coverage !== "string" || !e.coverage.trim()) errors.push(`${where}: missing coverage pointer`);
+  });
+  // An exact entry under a prefix is dead weight that still goes stale and still
+  // pages on delete: the churn the prefix exists to remove.
+  for (const a of allowed as Partial<WorkersDevAllowance>[]) {
+    if (typeof a?.script === "string" && [...seenP].some((p) => a.script!.startsWith(p))) {
+      errors.push(`workersDev.allowed (${a.script}): already covered by an allowedPrefixes entry; remove the exact entry`);
+    }
+  }
   return errors;
 }
 
@@ -112,8 +152,9 @@ export function assessWorkersDevCoverage(
   const stateBy = new Map(states.map((s) => [s.script, s]));
   const findings: CoverageFinding[] = [];
 
+  const prefixes = (policy.allowedPrefixes ?? []).map((p) => p.prefix);
   for (const s of states) {
-    const allow = allowedBy.get(s.script);
+    const allow = allowedBy.get(s.script) ?? prefixes.find((p) => s.script.startsWith(p));
     if (s.enabled && !allow) {
       findings.push({
         code: "workers-dev-undeclared",

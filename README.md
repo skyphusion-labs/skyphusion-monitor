@@ -243,6 +243,14 @@ An entry in `workersDev.allowed` RECORDS an exposure, it does not bless it: each
 depends on its own code staying correct forever with no platform gate behind it. Every entry
 carries a reason and a pointer to what actually covers it.
 
+`workersDev.allowedPrefixes` allows every Worker whose name starts with a prefix. It exists for
+one estate: the WordPress / Workers-for-Platforms Workers (`wp-`), which use workers.dev by
+Conrad's ruling (fc#2079) and are created and deleted all the time. With one exact entry per
+Worker, each create and each delete paged a false `[SEC]` posture regression. The limit: a
+prefix entry never goes stale and never reports a deleted Worker, and any Worker named `wp-*`
+can enable workers.dev with no page. A prefix must end in `-` and have two or more characters
+before it. An exact entry that a prefix already covers is a config error.
+
 Auth via `CF_WORKERS_READ_TOKEN` (Account > Workers Scripts > **Read** only) and `CF_ACCOUNT_ID`,
 both per-function secrets. The sweep runs at most hourly (`WORKERSDEV_SWEEP_INTERVAL_MIN`,
 default 60) and its verdict is projected into every 5-minute run, so `/health` stays RED between

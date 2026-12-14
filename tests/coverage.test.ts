@@ -126,6 +126,55 @@ describe("assessWorkersDevCoverage -- made to fail on purpose", () => {
   });
 });
 
+describe("assessWorkersDevCoverage -- prefix allowances (WordPress estate churn)", () => {
+  const wp = { prefix: "wp-", reason: "fc#2079", coverage: "none" };
+  it("PASSES a NEW wp-* Worker with workers.dev and previews on, no exact entry", () => {
+    const census = [...liveCensus(), { script: "wp-sprint1214", enabled: true, previewsEnabled: true }];
+    expect(assessWorkersDevCoverage(census, { ...livePolicy(), allowedPrefixes: [wp] })).toEqual([]);
+  });
+  it("CONTROL: the same Worker FAILS without the prefix", () => {
+    const census = [...liveCensus(), { script: "wp-sprint1214", enabled: true, previewsEnabled: true }];
+    expect(assessWorkersDevCoverage(census, livePolicy()).map((f) => f.code)).toEqual([
+      "preview-urls-undeclared", "workers-dev-undeclared",
+    ]);
+  });
+  it("a prefix does NOT cover a name that only contains it", () => {
+    const census = [...liveCensus(), { script: "x-wp-thing", enabled: true, previewsEnabled: false }];
+    expect(assessWorkersDevCoverage(census, { ...livePolicy(), allowedPrefixes: [wp] })[0].code).toBe("workers-dev-undeclared");
+  });
+  it("a prefix with zero matching Workers is not a finding (a deleted dev Worker does not page)", () => {
+    expect(assessWorkersDevCoverage(liveCensus(), { ...livePolicy(), allowedPrefixes: [wp] })).toEqual([]);
+  });
+  it("still FAILS an unknown preview state under a prefix", () => {
+    const census = [...liveCensus(), { script: "wp-x", enabled: true, previewsEnabled: null }];
+    expect(assessWorkersDevCoverage(census, { ...livePolicy(), allowedPrefixes: [wp] })[0].code).toBe("preview-state-unknown");
+  });
+});
+
+describe("validateWorkersDevPolicy -- prefix allowances", () => {
+  it("rejects a prefix that could widen to the whole account", () => {
+    for (const prefix of ["", "-", "w-", "wp", "WP-", "wp-*"]) {
+      expect(validateWorkersDevPolicy({ allowed: [], allowedPrefixes: [{ prefix, reason: "r", coverage: "c" }] })).toHaveLength(1);
+    }
+  });
+  it("requires reason and coverage, rejects duplicates and non-arrays", () => {
+    expect(validateWorkersDevPolicy({ allowed: [], allowedPrefixes: [{ prefix: "wp-" }] })).toHaveLength(2);
+    expect(validateWorkersDevPolicy({ allowed: [], allowedPrefixes: [
+      { prefix: "wp-", reason: "r", coverage: "c" }, { prefix: "wp-", reason: "r", coverage: "c" },
+    ] })).toEqual(["workersDev.allowedPrefixes[1] (wp-): duplicate prefix"]);
+    expect(validateWorkersDevPolicy({ allowed: [], allowedPrefixes: "wp-" })).toEqual(["workersDev.allowedPrefixes is not an array"]);
+  });
+  it("rejects an exact entry that a prefix already covers", () => {
+    expect(validateWorkersDevPolicy({
+      allowed: [{ script: "wp-dispatch", reason: "r", coverage: "c" }],
+      allowedPrefixes: [{ prefix: "wp-", reason: "r", coverage: "c" }],
+    })).toEqual(["workersDev.allowed (wp-dispatch): already covered by an allowedPrefixes entry; remove the exact entry"]);
+  });
+  it("the shipped policy carries the wp- prefix", () => {
+    expect(loadWorkersDevPolicy().policy.allowedPrefixes?.map((p) => p.prefix)).toEqual(["wp-"]);
+  });
+});
+
 describe("validateWorkersDevPolicy -- an unusable policy must fail closed", () => {
   it("accepts the shipped policy", () => {
     const { policy, errors } = loadWorkersDevPolicy();
