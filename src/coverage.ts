@@ -75,8 +75,8 @@ export type CoverageCode =
   | "allowance-without-script";
 
 const SCRIPT_RE = /^[a-z0-9][a-z0-9._-]*$/;
-// A prefix must end in "-" and have at least two characters before it, so a
-// typo cannot widen it to the whole account ("" or "w" would match everything).
+// A prefix is three or more characters ending in "-" (it starts with a letter or
+// digit), so a typo cannot widen it to the whole account ("", "-" and "w-" fail).
 const PREFIX_RE = /^[a-z0-9][a-z0-9._-]+-$/;
 
 /** Static validation of the allowance policy. Non-empty = the inventory is unusable. */
@@ -107,6 +107,7 @@ export function validateWorkersDevPolicy(raw: unknown): string[] {
   if (prefixes === undefined) return errors;
   if (!Array.isArray(prefixes)) return [...errors, "workersDev.allowedPrefixes is not an array"];
   const seenP = new Set<string>();
+  const accepted: string[] = [];
   prefixes.forEach((a, i) => {
     const e = a as Partial<WorkersDevPrefixAllowance>;
     const where = `workersDev.allowedPrefixes[${i}]${typeof e?.prefix === "string" ? ` (${e.prefix})` : ""}`;
@@ -116,9 +117,15 @@ export function validateWorkersDevPolicy(raw: unknown): string[] {
     }
     if (seenP.has(e.prefix)) errors.push(`${where}: duplicate prefix`);
     seenP.add(e.prefix);
+    accepted.push(e.prefix);
     if (typeof e.reason !== "string" || !e.reason.trim()) errors.push(`${where}: missing reason`);
     if (typeof e.coverage !== "string" || !e.coverage.trim()) errors.push(`${where}: missing coverage pointer`);
   });
+  // A prefix inside another prefix is dead weight, like an exact entry under one.
+  for (const p of accepted) {
+    const outer = accepted.find((q) => q !== p && p.startsWith(q));
+    if (outer) errors.push(`workersDev.allowedPrefixes (${p}): already covered by prefix ${outer}; remove it`);
+  }
   // An exact entry under a prefix is dead weight that still goes stale and still
   // pages on delete: the churn the prefix exists to remove.
   for (const a of allowed as Partial<WorkersDevAllowance>[]) {
@@ -201,6 +208,19 @@ export function assessWorkersDevCoverage(
 }
 
 /**
+ * Workers with workers.dev or preview URLs on that ride a prefix allowance (no
+ * exact entry). Sorted, for the summary line.
+ */
+export function prefixExposedWorkers(states: SubdomainState[], policy: WorkersDevPolicy): string[] {
+  const exact = new Set(policy.allowed.map((a) => a.script));
+  const prefixes = (policy.allowedPrefixes ?? []).map((p) => p.prefix);
+  return states
+    .filter((s) => (s.enabled || s.previewsEnabled === true) && !exact.has(s.script) && prefixes.some((p) => s.script.startsWith(p)))
+    .map((s) => s.script)
+    .sort();
+}
+
+/**
  * Stable signature of a finding set, so a STANDING failure can be re-alerted on
  * a slow cadence while a CHANGED failure set pages immediately.
  */
@@ -209,9 +229,11 @@ export function coverageSignature(findings: CoverageFinding[]): string {
 }
 
 /** One-line human summary for the alert body and the /run payload. */
-export function summarizeCoverage(findings: CoverageFinding[], scripts: number): string {
-  if (!findings.length) return `${scripts} Worker(s) enumerated, all workers.dev state accounted for`;
+export function summarizeCoverage(findings: CoverageFinding[], scripts: number, prefixExposed: string[] = []): string {
+  // Prefix-allowed exposures never page, so they are named here: silent, not invisible.
+  const pfx = prefixExposed.length ? `; prefix-allowed exposed: ${prefixExposed.join(", ")}` : "";
+  if (!findings.length) return `${scripts} Worker(s) enumerated, all workers.dev state accounted for${pfx}`;
   const head = findings.slice(0, 8).map((f) => `${f.code} ${f.script}`).join("; ");
   const tail = findings.length > 8 ? ` (+${findings.length - 8} more)` : "";
-  return `${findings.length} finding(s) over ${scripts} Worker(s): ${head}${tail}`;
+  return `${findings.length} finding(s) over ${scripts} Worker(s): ${head}${tail}${pfx}`;
 }

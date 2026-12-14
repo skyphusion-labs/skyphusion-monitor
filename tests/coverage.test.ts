@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import {
   assessWorkersDevCoverage,
   coverageSignature,
+  prefixExposedWorkers,
   summarizeCoverage,
   validateWorkersDevPolicy,
   type SubdomainState,
@@ -169,6 +170,21 @@ describe("validateWorkersDevPolicy -- prefix allowances", () => {
       allowed: [{ script: "wp-dispatch", reason: "r", coverage: "c" }],
       allowedPrefixes: [{ prefix: "wp-", reason: "r", coverage: "c" }],
     })).toEqual(["workersDev.allowed (wp-dispatch): already covered by an allowedPrefixes entry; remove the exact entry"]);
+  });
+  it("rejects a prefix inside another prefix", () => {
+    expect(validateWorkersDevPolicy({ allowed: [], allowedPrefixes: [
+      { prefix: "wp-", reason: "r", coverage: "c" }, { prefix: "wp-x-", reason: "r", coverage: "c" },
+    ] })).toEqual(["workersDev.allowedPrefixes (wp-x-): already covered by prefix wp-; remove it"]);
+  });
+  it("names prefix-allowed exposures in the summary (silent, not invisible)", () => {
+    const census = [...liveCensus(),
+      { script: "wp-b", enabled: true, previewsEnabled: false },
+      { script: "wp-a", enabled: false, previewsEnabled: true },
+      { script: "wp-off", enabled: false, previewsEnabled: false }];
+    const policy = { ...livePolicy(), allowedPrefixes: [{ prefix: "wp-", reason: "r", coverage: "c" }] };
+    const exposed = prefixExposedWorkers(census, policy);
+    expect(exposed).toEqual(["wp-a", "wp-b"]);
+    expect(summarizeCoverage(assessWorkersDevCoverage(census, policy), census.length, exposed)).toContain("prefix-allowed exposed: wp-a, wp-b");
   });
   it("the shipped policy carries the wp- prefix", () => {
     expect(loadWorkersDevPolicy().policy.allowedPrefixes?.map((p) => p.prefix)).toEqual(["wp-"]);

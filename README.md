@@ -248,8 +248,11 @@ one estate: the WordPress / Workers-for-Platforms Workers (`wp-`), which use wor
 Conrad's ruling (fc#2079) and are created and deleted all the time. With one exact entry per
 Worker, each create and each delete paged a false `[SEC]` posture regression. The limit: a
 prefix entry never goes stale and never reports a deleted Worker, and any Worker named `wp-*`
-can enable workers.dev with no page. A prefix must end in `-` and have two or more characters
-before it. An exact entry that a prefix already covers is a config error.
+can enable workers.dev or preview URLs with no page. A long-lived `wp-*` Worker such as
+`wp-dispatch` loses its pinned state too: a preview-URL flip there is silent. The coverage
+summary in the `/run` payload names every exposed Worker that rides a prefix, so the exposure is
+silent but not invisible. A prefix is three or more characters and ends in `-`. An exact entry or
+a prefix that another prefix already covers is a config error.
 
 Auth via `CF_WORKERS_READ_TOKEN` (Account > Workers Scripts > **Read** only) and `CF_ACCOUNT_ID`,
 both per-function secrets. The sweep runs at most hourly (`WORKERSDEV_SWEEP_INTERVAL_MIN`,
