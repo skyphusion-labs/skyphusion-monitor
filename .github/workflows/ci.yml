@@ -3,6 +3,8 @@ name: ci
 # PR + push gate: typecheck (tsc --noEmit). Public repo -> GitHub-hosted ubuntu-latest.
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
 
