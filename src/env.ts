@@ -72,6 +72,22 @@ export interface Env {
   // Set by deploy.yml on each tag deploy, from the GitHub repo secret GH_SCHEDULE_REPO.
   GH_SCHEDULE_REPO: string; // secret
 
+  // Azure resource age sweep (AZURE.age, src/azure-age.ts, monitor#184). The login is a
+  // client secret with READ access to one resource group and nothing else. All six are SECRETS
+  // (this repo is PUBLIC); deploy.yml sets them on every tag deploy from the GitHub secrets of the
+  // same names. While the check is on, any of them unset or malformed -> UNKNOWN, which FAILS.
+  AZURE_AGE_TENANT_ID: string;       // secret
+  AZURE_AGE_CLIENT_ID: string;       // secret
+  AZURE_AGE_CLIENT_SECRET: string;   // secret
+  AZURE_AGE_SUBSCRIPTION_ID: string; // secret
+  AZURE_AGE_RESOURCE_GROUP: string;  // secret
+  // The dead-man ping URL of this check alone: sent only after a complete read and check.
+  AZURE_AGE_PING_URL: string;        // secret
+  // Only the exact word "off" switches the check off.
+  AZURE_AGE_CHECK?: string;                // var
+  AZURE_AGE_MAX_MINUTES?: string;          // age limit (default 120)
+  AZURE_AGE_SWEEP_INTERVAL_MIN?: string;   // sweep cadence (default 5, maximum 10)
+
   // ---- tunables (monitor#42): every knob is a var with a safe default in src/config.ts;
   // ---- all optional so an unset var can never break a run. Values are strings (wrangler vars).
   FETCH_TIMEOUT_MS?: string;         // per-probe fetch timeout (default 12000)
