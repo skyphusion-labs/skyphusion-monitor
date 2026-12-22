@@ -266,6 +266,46 @@ vantage cannot probe a `*.workers.dev` hostname at all, so "declared" is not "ve
 half is currently uncovered (the fleet Gatus vantage, monitor#44, is gone). It also cannot see Workers outside this
 account, Pages projects, or a Worker exposed through a route on a zone it does not enumerate.
 
+## Azure resource age (monitor#184)
+
+The `AZURE.age` posture check reads one Azure resource group. It only reads. It never deletes.
+
+It is red when:
+
+- a virtual machine, VM extension, disk, network interface or public IP address is older than
+  `AZURE_AGE_MAX_MINUTES` (default 120);
+- the group has a type that is not on the list in `src/azure-age.ts` (virtual networks, network
+  security groups and compute galleries have no age limit);
+- a short-lived resource has no creation time;
+- the group cannot be read 3 times in a row, or has never been read;
+- a secret is missing or malformed (state UNKNOWN).
+
+Names and tags do not change the result. The sweep runs every `AZURE_AGE_SWEEP_INTERVAL_MIN`
+minutes (default 5, maximum 10). It runs before the probes. It sends its own alert when the result
+changes, and again each hour while it is red.
+
+The check has its own dead-man ping (`AZURE_AGE_PING_URL`). The ping means that the check works:
+it is sent after a complete read and check, also when the group is red. It is not sent when the
+read fails, when a secret is bad, or when a resource has no creation time. Set the ping check
+period to the sweep interval, and give it an alert path that does not go through Cloudflare.
+
+`AZURE_AGE_CHECK = "off"` is the only value that stops the check. While it is on, all six secrets
+must be set. `deploy.yml` sets each one on a tag deploy from the GitHub secret of the same name,
+and fails if one is empty: `AZURE_AGE_TENANT_ID`, `AZURE_AGE_CLIENT_ID`,
+`AZURE_AGE_CLIENT_SECRET`, `AZURE_AGE_SUBSCRIPTION_ID`, `AZURE_AGE_RESOURCE_GROUP`,
+`AZURE_AGE_PING_URL` (an `https://hc-ping.com/` URL). Give the login the Reader role on that one
+group and nothing else.
+
+`/health` shows only `resourceAge: {ok, failedReads, ageSec}`.
+
+Limits:
+
+- An empty group is green. A wrong group name that exists and is empty is also green.
+- It sees only what the Azure resource list returns for that group. It does not see other groups,
+  role assignments or deployment records.
+- It shares the Cloudflare account and cron with this Worker. Only the outside ping reports a
+  Worker, cron or account that stopped.
+
 ## Follow-ups (v2)
 - ~~TLS cert-expiry checks~~ DONE (monitor#3 part 2, above).
 - ~~Dead-mans-switch~~ scheduled-run HC.io ping (monitor#3 part 1) is the live one. The

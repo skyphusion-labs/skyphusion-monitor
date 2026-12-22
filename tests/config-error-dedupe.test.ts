@@ -29,6 +29,7 @@ function setup(tgStatus: number) {
     GATUS_TELEGRAM_BOT_TOKEN: "111:AAtest",
     GATUS_TELEGRAM_CHAT_ID: "12345",
     MONITOR_STATE: store,
+    AZURE_AGE_CHECK: "off", // its own page would be counted here; see azure-age.test.ts
   } as unknown as Env;
   let sends = 0;
   vi.stubGlobal("fetch", async () => { sends++; return new Response("{}", { status: tgStatus }); });

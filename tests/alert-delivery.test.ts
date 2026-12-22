@@ -37,6 +37,7 @@ function env(over: Record<string, string | undefined> = {}): Env {
     GATUS_TELEGRAM_CHAT_ID: "12345",
     HC_CRON_PING_URL: PING,
     RETRY_DELAY_MS: "1",
+    AZURE_AGE_CHECK: "off", // its own page would be counted here; see azure-age.test.ts
     MONITOR_STATE: store,
     ...over,
   } as unknown as Env;

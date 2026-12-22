@@ -75,6 +75,10 @@ export interface Tunables {
   scheduleSweepIntervalMs: number;
   /** Its dead-man, 3x the cadence, NOT a var for the same reason as workersDevStaleMs. */
   scheduleStaleMs: number;
+  /** AZURE.age: how old a short-lived resource can be. */
+  azureAgeMaxMinutes: number;
+  /** AZURE.age sweep cadence. Capped at 10 so that two sweeps are never more than 15 minutes apart. */
+  azureAgeSweepIntervalMs: number;
   deadmanFrom: string;
   userAgent: string;
 }
@@ -99,6 +103,8 @@ export function tunables(env: Env): Tunables {
     workersDevStaleMs: workersDevSweepIntervalMs * 3,
     scheduleSweepIntervalMs,
     scheduleStaleMs: scheduleSweepIntervalMs * 3,
+    azureAgeMaxMinutes: intVar(env.AZURE_AGE_MAX_MINUTES, 120),
+    azureAgeSweepIntervalMs: Math.min(intVar(env.AZURE_AGE_SWEEP_INTERVAL_MIN, 5), 10) * 60_000,
     deadmanFrom: env.DEADMAN_FROM?.trim() || "noreply@skyphusion.org",
     userAgent: env.PROBE_USER_AGENT?.trim() || "skyphusion-monitor/1 (+external posture probe)",
   };

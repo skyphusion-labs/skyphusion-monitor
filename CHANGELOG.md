@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- The `AZURE.age` check (#184): a read-only age sweep of one Azure resource group, with its own
+  alert and its own dead-man ping. It is on by default in `wrangler.toml`. The next tag deploy
+  fails unless the six `AZURE_AGE_*` GitHub secrets are set. See "Azure resource age" in the
+  README for the limits.
+
 ## v0.9.10
 
 ### Fixed
