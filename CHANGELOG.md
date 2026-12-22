@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.10.0
+
 ### Fixed
 
 - `deploy.yml` checks that every Worker secret is present before it deploys (#186). Before, a
