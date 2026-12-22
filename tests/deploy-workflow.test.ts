@@ -3,6 +3,7 @@
 // The token exists only as a GitHub Actions secret, so this step is the ONLY way it reaches the
 // Worker. These assertions pin the properties that make that safe: tag path only, values through
 // env and never through the script text, piped on stdin, presence-checked, never echoed.
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -48,5 +49,36 @@ describe("deploy.yml sets the CI schedule secrets", () => {
     // No echo/printf of a raw value except the two stdin pipes asserted above.
     const lines = s.split("\n").filter((l) => /\$SCHED_(TOKEN|REPO)\b|\$\{SCHED_(TOKEN|REPO)\}/.test(l));
     for (const l of lines) expect(l, l).toMatch(/printf '%s' "\$SCHED_(TOKEN|REPO)" \| npx wrangler secret put/);
+  });
+});
+
+describe("deploy.yml checks the secrets BEFORE the deploy (monitor#186)", () => {
+  const name = "Check the Worker secrets are present";
+  const s = step(name);
+  const script = s.slice(s.indexOf("run: |") + "run: |".length);
+  /** Every secret that a step AFTER the deploy reads: the list the early check must cover. */
+  const later = [...new Set([...wf.slice(wf.indexOf("- name: Deploy worker")).matchAll(/\$\{\{\s*secrets\.(\w+)\s*\}\}/g)].map((m) => m[1]))];
+  /** Run the step script itself, with only these variables set. */
+  const exec = (set: string[]) => spawnSync("bash", ["-c", script], {
+    env: { PATH: process.env.PATH!, ...Object.fromEntries(set.map((n) => [n, "value-of-" + n])) }, encoding: "utf8" });
+
+  it("is before the deploy, on the v* tag path only", () => {
+    expect(s).not.toBe("");
+    expect(wf.indexOf(`- name: ${name}`)).toBeLessThan(wf.indexOf("- name: Deploy worker"));
+    expect(s).toContain("if: startsWith(github.ref, 'refs/tags/v')");
+  });
+  it("reads every secret that a later step needs", () => {
+    expect(later).toHaveLength(8);
+    for (const n of later) expect(s).toContain(`${n}: \${{ secrets.${n} }}`);
+  });
+  it("passes when all are set, and prints no value", () => {
+    const r = exec(later);
+    expect(r.status).toBe(0);
+    expect(r.stdout + r.stderr).not.toContain("value-of-");
+  });
+  it.each(later)("fails when %s is empty, and names it", (gone) => {
+    const r = exec(later.filter((n) => n !== gone));
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toContain(`secret ${gone} is empty`);
   });
 });
