@@ -86,7 +86,7 @@ beforeEach(() => {
     const u = String(url);
     if (u === AGE_PING) { az.pings++; return new Response("ok"); }
     if (u.startsWith("https://hc-ping.com/")) { cronPings++; return new Response("ok"); }
-    if (u.startsWith(TG)) {
+    if (new URL(u).origin === TG) {
       const text = init?.body ? (JSON.parse(String(init.body)) as { text: string }).text : "";
       if (!text.includes("AZURE.age")) return new Response("{}");
       az.alerts.push(text);
@@ -251,7 +251,7 @@ describe("AZURE.age: unreadable group", () => {
   it("a thrown fetch error that carries the URL reaches no log, alert or state", async () => {
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       const u = String(url);
-      if (u.startsWith(TG)) { az.alerts.push(String(init?.body)); return new Response("{}"); }
+      if (new URL(u).origin === TG) { az.alerts.push(String(init?.body)); return new Response("{}"); }
       if (u.startsWith("https://login.")) return Response.json({ access_token: "bearer-value" });
       if (u.startsWith(ARM)) throw new TypeError(`connect failed ${u}`);
       return new Response("ok");
@@ -275,6 +275,12 @@ describe("AZURE.age: configuration", () => {
     expect(az.requests.filter((r) => /login\.|management\./.test(r.url))).toEqual([]);
     expect(az.alerts).toHaveLength(1);
     expect(az.pings).toBe(0);
+  });
+
+  it("a ping URL on a host that only starts like the ping host is refused", async () => {
+    const s = await run(0, env({ AZURE_AGE_PING_URL: "https://hc-ping.com.example.invalid/x" }));
+    expect(s!.summary).toContain("AZURE_AGE_PING_URL");
+    expect(az.requests.filter((r) => r.url.includes("example.invalid"))).toEqual([]);
   });
 
   it("a group name that would change the request path is refused", async () => {
