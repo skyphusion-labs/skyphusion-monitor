@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- `deploy.yml` checks that every Worker secret is present before it deploys (#186). Before, a
+  missing secret failed the run after the new Worker was live.
+
 ### Added
 
 - The `AZURE.age` check (#184): a read-only age sweep of one Azure resource group, with its own

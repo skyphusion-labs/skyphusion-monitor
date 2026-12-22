@@ -38,6 +38,9 @@ name: deploy
 # the GitHub secret of the same name: AZURE_AGE_TENANT_ID, AZURE_AGE_CLIENT_ID,
 # AZURE_AGE_CLIENT_SECRET, AZURE_AGE_SUBSCRIPTION_ID, AZURE_AGE_RESOURCE_GROUP, AZURE_AGE_PING_URL.
 # All six are checked before the first one is set.
+#
+# All of the secrets above are also checked BEFORE the deploy, so that a missing one stops the
+# release while the old Worker is still live (monitor#186).
 
 on:
   push:
@@ -95,6 +98,26 @@ jobs:
       - run: npm ci
       # Gate: do not ship a worker that does not typecheck.
       - run: npm run typecheck
+      # monitor#186: BEFORE the deploy. A secret found missing after it leaves a live Worker with
+      # half a configuration. Every secret a later step reads is listed here (a test pins that).
+      - name: Check the Worker secrets are present
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SKYPHUSION_MONITOR_CI_SCHEDULE_READ: ${{ secrets.SKYPHUSION_MONITOR_CI_SCHEDULE_READ }}
+          GH_SCHEDULE_REPO: ${{ secrets.GH_SCHEDULE_REPO }}
+          AZURE_AGE_TENANT_ID: ${{ secrets.AZURE_AGE_TENANT_ID }}
+          AZURE_AGE_CLIENT_ID: ${{ secrets.AZURE_AGE_CLIENT_ID }}
+          AZURE_AGE_CLIENT_SECRET: ${{ secrets.AZURE_AGE_CLIENT_SECRET }}
+          AZURE_AGE_SUBSCRIPTION_ID: ${{ secrets.AZURE_AGE_SUBSCRIPTION_ID }}
+          AZURE_AGE_RESOURCE_GROUP: ${{ secrets.AZURE_AGE_RESOURCE_GROUP }}
+          AZURE_AGE_PING_URL: ${{ secrets.AZURE_AGE_PING_URL }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for n in SKYPHUSION_MONITOR_CI_SCHEDULE_READ GH_SCHEDULE_REPO AZURE_AGE_TENANT_ID AZURE_AGE_CLIENT_ID AZURE_AGE_CLIENT_SECRET AZURE_AGE_SUBSCRIPTION_ID AZURE_AGE_RESOURCE_GROUP AZURE_AGE_PING_URL; do
+            [ -n "${!n:-}" ] || { echo "::error::secret $n is empty or not visible to this repo"; missing=1; }
+          done
+          [ "$missing" = 0 ]
       - name: Deploy worker
         if: startsWith(github.ref, 'refs/tags/v')
         run: npx wrangler deploy

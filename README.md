@@ -291,7 +291,7 @@ period to the sweep interval, and give it an alert path that does not go through
 
 `AZURE_AGE_CHECK = "off"` is the only value that stops the check. While it is on, all six secrets
 must be set. `deploy.yml` sets each one on a tag deploy from the GitHub secret of the same name,
-and fails if one is empty: `AZURE_AGE_TENANT_ID`, `AZURE_AGE_CLIENT_ID`,
+and fails before the deploy if one is empty: `AZURE_AGE_TENANT_ID`, `AZURE_AGE_CLIENT_ID`,
 `AZURE_AGE_CLIENT_SECRET`, `AZURE_AGE_SUBSCRIPTION_ID`, `AZURE_AGE_RESOURCE_GROUP`,
 `AZURE_AGE_PING_URL` (an `https://hc-ping.com/` URL). Give the login the Reader role on that one
 group and nothing else.
