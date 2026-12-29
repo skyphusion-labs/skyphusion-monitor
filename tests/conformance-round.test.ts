@@ -64,17 +64,18 @@ function expectedAuthorization(url: URL, headers: Record<string, string>): strin
 
 async function fakeFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = String(input);
-  if (url.startsWith(TG)) {
+  const { origin } = new URL(url);
+  if (origin === TG) {
     if (url.endsWith("/getMe")) return Response.json({ ok: true });
     const text = String(JSON.parse(String(init?.body)).text);
     if (text.includes("ROUND.open")) alerts.push(text); // other posture checks alert too
     return new Response("{}", { status: alertStatus });
   }
-  if (url.startsWith("https://hc-ping.com/")) {
+  if (origin === "https://hc-ping.com") {
     if (url === PING) pings++; else cronPings++;
     return new Response("OK");
   }
-  if (!url.startsWith(ENDPOINT)) return new Response("no", { status: 599 });
+  if (origin !== ENDPOINT) return new Response("no", { status: 599 });
   requests.push({ url, method: init?.method ?? "GET" });
   if (fail.throwAll) throw new TypeError(`fetch failed for ${url}`);
   const u = new URL(url);
