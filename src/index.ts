@@ -13,6 +13,7 @@ import { assessResponse, type CheckConfig, type CheckKind } from "./validate";
 import { assessWorkersDevCoverage, coverageSignature, prefixExposedWorkers, summarizeCoverage, type SubdomainState } from "./coverage";
 import { assessSchedule, parseRepo, type ScheduleCounts } from "./schedule";
 import { AGE_CHECK_NAME, AGE_STATE_KEY, runResourceAge, type AgeState } from "./azure-age";
+import { ROUND_CHECK_NAME, ROUND_STATE_KEY, runRoundCheck, type RoundState } from "./conformance-round";
 
 interface Result { name: string; kind: CheckKind; url: string; status: number | null; expected: number[]; ok: boolean; reason?: string; note?: string; ms?: number }
 
@@ -742,12 +743,22 @@ async function resourceAge(env: Env, t: Tunables, now: number): Promise<{ result
     status: null, expected: [], ok: state.ok, reason: state.ok ? undefined : state.summary }] };
 }
 
+// --- Open conformance round (ROUND.open, src/conformance-round.ts) ------------------------------
+// Pages and pings on its own, as the resource age sweep does.
+async function openRound(env: Env, now: number): Promise<{ results: Result[]; sendFailed: boolean }> {
+  const { state, sendFailed } = await runRoundCheck(env, now, { notify, ping: pingDeadman });
+  if (!state) return { results: [], sendFailed };
+  return { sendFailed, results: [{ name: ROUND_CHECK_NAME, kind: "posture", url: "https://r2.cloudflarestorage.com/...",
+    status: null, expected: [], ok: state.ok, reason: state.ok ? undefined : state.summary }] };
+}
+
 export default {
   async scheduled(_e: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     const t = tunables(env);
     const now = Date.now();
     // FIRST: before the config gate and before every probe, so none of them can stop it.
     const age = await resourceAge(env, t, now);
+    const round = await openRound(env, now);
     const { checks, errors } = loadChecks();
     const { errors: policyErrors } = loadWorkersDevPolicy();
     const configErrors = [...errors, ...policyErrors];
@@ -755,11 +766,11 @@ export default {
     // Awaited, not waitUntil: its verdict is part of THIS run's result set.
     const coverage = await coverageVerdict(env, t, now);
     const schedule = await scheduleVerdict(env, t, now);
-    const results = [...await runAll(checks, t), coverageResult(coverage.state, t, now), scheduleResult(schedule.state, t, now), ...age.results];
+    const results = [...await runAll(checks, t), coverageResult(coverage.state, t, now), scheduleResult(schedule.state, t, now), ...age.results, ...round.results];
     const fails = results.filter(r => !r.ok);
-    // AZURE.age has already sent its own page.
+    // AZURE.age and ROUND.open have already sent their own pages.
     const alertFails = fails.filter(f => (f.name !== COVERAGE_CHECK_NAME || coverage.alertable)
-      && (f.name !== SCHEDULE_CHECK_NAME || schedule.alertable) && f.name !== AGE_CHECK_NAME);
+      && (f.name !== SCHEDULE_CHECK_NAME || schedule.alertable) && f.name !== AGE_CHECK_NAME && f.name !== ROUND_CHECK_NAME);
     // fc#2079. AWAITED, not waitUntil: the dead-man decision below depends on whether the
     // page actually landed, so the send cannot be fire-and-forget any more.
     //
@@ -773,7 +784,7 @@ export default {
     // happened to page. The daily getMe probe runs first so a revoked token surfaces on a quiet day.
     await probeAlertTransport(env, now);
     const sent = alertFails.length > 0 ? await alert(env, alertFails) : null;
-    const alertingMute = !alertTransport(env) || age.sendFailed || (sent === null ? (await readDelivery(env))?.ok === false : !sent);
+    const alertingMute = !alertTransport(env) || age.sendFailed || round.sendFailed || (sent === null ? (await readDelivery(env))?.ok === false : !sent);
     ctx.waitUntil(recordRun(env, results, alertingMute));
     ctx.waitUntil(recordHistory(env, results, now));
     ctx.waitUntil(maybeCheckCerts(env, t, now)); // monitor#3 part 2: daily-gated inside
@@ -908,9 +919,19 @@ export default {
       const ageRaw = await env.MONITOR_STATE.get(AGE_STATE_KEY);
       const resourceAgeHealth = ageRaw ? (() => { const a = JSON.parse(ageRaw) as AgeState;
         return { ok: a.ok, failedReads: a.fails, ageSec: Math.round((Date.now() - a.ts) / 1000) }; })() : null;
+      // Open marker count and verdict only, under a name that says nothing about what is counted.
+      const roundRaw = await env.MONITOR_STATE.get(ROUND_STATE_KEY);
+      const watch = roundRaw ? (() => {
+        try {
+          const r = JSON.parse(roundRaw) as RoundState;
+          return { ok: r.ok, count: r.open, failedReads: r.fails, ageSec: Math.round((Date.now() - r.ts) / 1000) };
+        } catch {
+          return { ok: false }; // a stored value that cannot be read is not green, and not a 500
+        }
+      })() : null;
       // fc#2079: `alerting` is reported as a plain word so a reader cannot mistake a mute
       // channel for a quiet estate. Counts only, no names, same rule as everything else here.
-      return Response.json({ ...h, ok, lastRunTs: last.ts, ageSec: Math.round(ageMs / 1000), failures: last.failures, posture: last.posture ?? 0, stale, sick, configError: !!last.configError, alerting: last.alertingMute ? "mute" : "ok", cert, coverage, ciSchedule, resourceAge: resourceAgeHealth },
+      return Response.json({ ...h, ok, lastRunTs: last.ts, ageSec: Math.round(ageMs / 1000), failures: last.failures, posture: last.posture ?? 0, stale, sick, configError: !!last.configError, alerting: last.alertingMute ? "mute" : "ok", cert, coverage, ciSchedule, resourceAge: resourceAgeHealth, watch },
         { status: ok ? 200 : 503, headers: { "cache-control": "no-store" } });
     }
     // fc#1272: HC ping from fetch context (email() cannot hit hc-ping.com -- RU-IP block
@@ -934,13 +955,14 @@ export default {
       if (configErrors.length) { await recordConfigFailure(env, configErrors); return Response.json({ configErrors }, { status: 500 }); }
       const now = Date.now();
       const age = await resourceAge(env, t, now);
+      const round = await openRound(env, now);
       const coverage = await coverageVerdict(env, t, now);
       const schedule = await scheduleVerdict(env, t, now);
-      const results = [...await runAll(checks, t), coverageResult(coverage.state, t, now), scheduleResult(schedule.state, t, now), ...age.results];
+      const results = [...await runAll(checks, t), coverageResult(coverage.state, t, now), scheduleResult(schedule.state, t, now), ...age.results, ...round.results];
       const fails = results.filter(r => !r.ok);
       const alertFails = fails.filter(f => (f.name !== COVERAGE_CHECK_NAME || coverage.alertable)
-        && (f.name !== SCHEDULE_CHECK_NAME || schedule.alertable) && f.name !== AGE_CHECK_NAME);
-      const alertingMute = !alertTransport(env) || age.sendFailed || (alertFails.length > 0 && !(await alert(env, alertFails)));
+        && (f.name !== SCHEDULE_CHECK_NAME || schedule.alertable) && f.name !== AGE_CHECK_NAME && f.name !== ROUND_CHECK_NAME);
+      const alertingMute = !alertTransport(env) || age.sendFailed || round.sendFailed || (alertFails.length > 0 && !(await alert(env, alertFails)));
       await recordRun(env, results, alertingMute);
       await recordHistory(env, results, now);
       return Response.json({ failures: fails.length, alertingMute, results }, { headers: { "cache-control": "no-store" } });

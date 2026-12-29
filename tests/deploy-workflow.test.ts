@@ -68,7 +68,7 @@ describe("deploy.yml checks the secrets BEFORE the deploy (monitor#186)", () => 
     expect(s).toContain("if: startsWith(github.ref, 'refs/tags/v')");
   });
   it("reads every secret that a later step needs", () => {
-    expect(later).toHaveLength(8);
+    expect(later).toHaveLength(12);
     for (const n of later) expect(s).toContain(`${n}: \${{ secrets.${n} }}`);
   });
   it("passes when all are set, and prints no value", () => {

@@ -336,3 +336,41 @@ that does not share a failure domain with the thing it watches.
 ## License
 
 [AGPL-3.0-only](LICENSE) (C) 2026 Conrad Rockenhaus. Run a modified version as a network service and the AGPL has you offer users the corresponding source. See [NOTICE](NOTICE).
+
+## Open conformance round (pagefeather#4764)
+
+The `ROUND.open` posture check watches the conformance rounds of pagefeather from outside GitHub
+Actions. A round writes one marker object, `run/open/<run id>`, in the R2 bucket
+`pf-conformance-open`. The check only reads. It never deletes. It runs every 10 minutes.
+
+It reads the object `run/canary`, lists `run/open/` and reads each marker. It is red when:
+
+- a marker is one hour past its deadline, or is older than 93600 seconds (`MAX_OPEN_S`, the same
+  number as `tests/conformance/round/marker.py` in pagefeather);
+- it could not measure: a secret is unset or malformed, the canary is missing, the list is not
+  complete or holds more than 10 markers, or a marker does not parse. These are red at once. A read
+  that does not answer keeps the last verdict two times and is red the third time.
+
+The alert holds fixed text, run ids and hours. `/health` holds the field `watch`: the verdict and
+the number of markers, with no run id.
+
+The check has its own dead-man ping (`CONFORMANCE_OPEN_PING_URL`). It is sent only after the canary,
+the list and every marker were read, also when the result is red.
+
+`CONFORMANCE_ROUND_CHECK = "off"` is the only value that stops the check. While it is on, all four
+secrets must be set. `deploy.yml` sets them from the GitHub secrets of the same names and fails
+before the deploy if one is empty: `CONFORMANCE_OPEN_R2_ENDPOINT`
+(`https://<account id>.r2.cloudflarestorage.com`), `CONFORMANCE_OPEN_R2_ACCESS_KEY_ID`,
+`CONFORMANCE_OPEN_R2_SECRET_ACCESS_KEY`, `CONFORMANCE_OPEN_PING_URL` (an `https://hc-ping.com/`
+URL).
+
+The credential is one R2 token with Object Read on that one bucket, with an end date. When it ends,
+the check is red as "could not measure". To rotate: make a new token, set the two GitHub secrets,
+publish a tag, read `/health`, then delete the old token and read it gone.
+
+Limits:
+
+- It sees only what a marker says. It does not read the record of the round.
+- If pagefeather stops writing markers, the check stays green.
+- A holder of the write credential of the bucket can hide a round by a delete.
+- It uses the same Cloudflare as the bucket. An outage of both shows only through the dead-man.

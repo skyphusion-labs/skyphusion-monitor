@@ -83,6 +83,16 @@ export interface Env {
   AZURE_AGE_RESOURCE_GROUP: string;  // secret
   // The dead-man ping URL of this check alone: sent only after a complete read and check.
   AZURE_AGE_PING_URL: string;        // secret
+  // Open conformance round (ROUND.open, src/conformance-round.ts, pagefeather#4764). One R2 S3
+  // credential with Object Read on the marker bucket only, the account endpoint, and the dead-man
+  // ping URL of this check alone. All four are SECRETS; deploy.yml sets them on every tag deploy from
+  // the GitHub secrets of the same names. There is no R2 binding, on purpose: a binding can write.
+  CONFORMANCE_OPEN_R2_ENDPOINT: string;          // secret
+  CONFORMANCE_OPEN_R2_ACCESS_KEY_ID: string;     // secret
+  CONFORMANCE_OPEN_R2_SECRET_ACCESS_KEY: string; // secret
+  CONFORMANCE_OPEN_PING_URL: string;             // secret
+  // Only the exact word "off" switches the check off.
+  CONFORMANCE_ROUND_CHECK?: string; // var
   // Only the exact word "off" switches the check off.
   AZURE_AGE_CHECK?: string;                // var
   AZURE_AGE_MAX_MINUTES?: string;          // age limit (default 120)
