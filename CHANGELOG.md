@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- The `ROUND.open` check: a read-only check of the open-round markers of the pagefeather conformance
+  suite (skyphusion-labs/pagefeather#4764). It is on by default in `wrangler.toml`. The next tag
+  deploy fails unless the four `CONFORMANCE_OPEN_*` GitHub secrets are set. See "Open conformance
+  round" in the README for the limits.
+
 ## v0.10.0
 
 ### Fixed

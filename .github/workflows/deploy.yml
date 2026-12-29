@@ -39,6 +39,10 @@ name: deploy
 # AZURE_AGE_CLIENT_SECRET, AZURE_AGE_SUBSCRIPTION_ID, AZURE_AGE_RESOURCE_GROUP, AZURE_AGE_PING_URL.
 # All six are checked before the first one is set.
 #
+# The same applies to the four ROUND.open secrets (src/conformance-round.ts), each from the GitHub
+# secret of the same name: CONFORMANCE_OPEN_R2_ENDPOINT, CONFORMANCE_OPEN_R2_ACCESS_KEY_ID,
+# CONFORMANCE_OPEN_R2_SECRET_ACCESS_KEY, CONFORMANCE_OPEN_PING_URL.
+#
 # All of the secrets above are also checked BEFORE the deploy, so that a missing one stops the
 # release while the old Worker is still live (monitor#186).
 
@@ -111,10 +115,14 @@ jobs:
           AZURE_AGE_SUBSCRIPTION_ID: ${{ secrets.AZURE_AGE_SUBSCRIPTION_ID }}
           AZURE_AGE_RESOURCE_GROUP: ${{ secrets.AZURE_AGE_RESOURCE_GROUP }}
           AZURE_AGE_PING_URL: ${{ secrets.AZURE_AGE_PING_URL }}
+          CONFORMANCE_OPEN_R2_ENDPOINT: ${{ secrets.CONFORMANCE_OPEN_R2_ENDPOINT }}
+          CONFORMANCE_OPEN_R2_ACCESS_KEY_ID: ${{ secrets.CONFORMANCE_OPEN_R2_ACCESS_KEY_ID }}
+          CONFORMANCE_OPEN_R2_SECRET_ACCESS_KEY: ${{ secrets.CONFORMANCE_OPEN_R2_SECRET_ACCESS_KEY }}
+          CONFORMANCE_OPEN_PING_URL: ${{ secrets.CONFORMANCE_OPEN_PING_URL }}
         run: |
           set -euo pipefail
           missing=0
-          for n in SKYPHUSION_MONITOR_CI_SCHEDULE_READ GH_SCHEDULE_REPO AZURE_AGE_TENANT_ID AZURE_AGE_CLIENT_ID AZURE_AGE_CLIENT_SECRET AZURE_AGE_SUBSCRIPTION_ID AZURE_AGE_RESOURCE_GROUP AZURE_AGE_PING_URL; do
+          for n in SKYPHUSION_MONITOR_CI_SCHEDULE_READ GH_SCHEDULE_REPO AZURE_AGE_TENANT_ID AZURE_AGE_CLIENT_ID AZURE_AGE_CLIENT_SECRET AZURE_AGE_SUBSCRIPTION_ID AZURE_AGE_RESOURCE_GROUP AZURE_AGE_PING_URL CONFORMANCE_OPEN_R2_ENDPOINT CONFORMANCE_OPEN_R2_ACCESS_KEY_ID CONFORMANCE_OPEN_R2_SECRET_ACCESS_KEY CONFORMANCE_OPEN_PING_URL; do
             [ -n "${!n:-}" ] || { echo "::error::secret $n is empty or not visible to this repo"; missing=1; }
           done
           [ "$missing" = 0 ]
@@ -137,6 +145,24 @@ jobs:
           [ -n "${SCHED_REPO:-}" ] || { echo "::error::secret GH_SCHEDULE_REPO is empty or not visible to this repo"; exit 1; }
           printf '%s' "$SCHED_TOKEN" | npx wrangler secret put GH_ACTIONS_READ_TOKEN
           printf '%s' "$SCHED_REPO" | npx wrangler secret put GH_SCHEDULE_REPO
+      # ROUND.open credentials (src/conformance-round.ts). Same rules as the step above.
+      - name: Set the round check secrets on the Worker
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          CONFORMANCE_OPEN_R2_ENDPOINT: ${{ secrets.CONFORMANCE_OPEN_R2_ENDPOINT }}
+          CONFORMANCE_OPEN_R2_ACCESS_KEY_ID: ${{ secrets.CONFORMANCE_OPEN_R2_ACCESS_KEY_ID }}
+          CONFORMANCE_OPEN_R2_SECRET_ACCESS_KEY: ${{ secrets.CONFORMANCE_OPEN_R2_SECRET_ACCESS_KEY }}
+          CONFORMANCE_OPEN_PING_URL: ${{ secrets.CONFORMANCE_OPEN_PING_URL }}
+        run: |
+          set -euo pipefail
+          names="CONFORMANCE_OPEN_R2_ENDPOINT CONFORMANCE_OPEN_R2_ACCESS_KEY_ID CONFORMANCE_OPEN_R2_SECRET_ACCESS_KEY CONFORMANCE_OPEN_PING_URL"
+          for n in $names; do
+            [ -n "${!n:-}" ] || { echo "::error::secret $n is empty or not visible to this repo"; exit 1; }
+          done
+          for n in $names; do
+            printf '%s' "${!n}" | npx wrangler secret put "$n"
+          done
+
       # AZURE.age credentials (src/azure-age.ts). Same rules as the step above.
       - name: Set the resource age secrets on the Worker
         if: startsWith(github.ref, 'refs/tags/v')
