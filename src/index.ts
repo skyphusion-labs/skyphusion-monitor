@@ -921,8 +921,14 @@ export default {
         return { ok: a.ok, failedReads: a.fails, ageSec: Math.round((Date.now() - a.ts) / 1000) }; })() : null;
       // Open marker count and verdict only, under a name that says nothing about what is counted.
       const roundRaw = await env.MONITOR_STATE.get(ROUND_STATE_KEY);
-      const watch = roundRaw ? (() => { const r = JSON.parse(roundRaw) as RoundState;
-        return { ok: r.ok, count: r.open, failedReads: r.fails, ageSec: Math.round((Date.now() - r.ts) / 1000) }; })() : null;
+      const watch = roundRaw ? (() => {
+        try {
+          const r = JSON.parse(roundRaw) as RoundState;
+          return { ok: r.ok, count: r.open, failedReads: r.fails, ageSec: Math.round((Date.now() - r.ts) / 1000) };
+        } catch {
+          return { ok: false }; // a stored value that cannot be read is not green, and not a 500
+        }
+      })() : null;
       // fc#2079: `alerting` is reported as a plain word so a reader cannot mistake a mute
       // channel for a quiet estate. Counts only, no names, same rule as everything else here.
       return Response.json({ ...h, ok, lastRunTs: last.ts, ageSec: Math.round(ageMs / 1000), failures: last.failures, posture: last.posture ?? 0, stale, sick, configError: !!last.configError, alerting: last.alertingMute ? "mute" : "ok", cert, coverage, ciSchedule, resourceAge: resourceAgeHealth, watch },

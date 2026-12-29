@@ -278,6 +278,38 @@ describe("MUST 6: could not measure is red, and never 'no open round'", () => {
   });
 });
 
+describe("the state store", () => {
+  it("a run that cannot record its state is red, also while failed reads hold a green verdict", async () => {
+    await run(0);
+    store.put = async (k: string, v: string) => { if (k === "conformance-round") throw new Error("kv"); store.m.set(k, v); };
+    fail.list = 500;
+    const posture = () => (JSON.parse(store.m.get("last-run")!) as { posture: number }).posture;
+    const before = posture();
+    for (const minute of [10, 20, 30, 40]) {
+      await run(minute);
+      expect(posture()).toBe(before + 1);
+    }
+    const r = await worker.fetch(new Request("https://m.example.invalid/run?key=t"),
+      env({ MONITOR_HOST: "m.example.invalid", RUN_KEY: "t" }));
+    expect(await r.text()).toContain("could not record");
+  });
+
+  it("a held verdict shows no marker count, so an old one is not read as current", async () => {
+    put(RUN, S0 + 600);
+    expect((await run(0)).open).toBe(1);
+    fail.list = 500;
+    expect(await run(10)).toMatchObject({ ok: true, fails: 1, open: null });
+  });
+
+  it.each(["not json", "null"])("/health with a state of %j answers watch not ok, not a crash", async (bad) => {
+    await run(0);
+    store.m.set("conformance-round", bad);
+    const r = await worker.fetch(new Request("https://m.example.invalid/health"), env({ MONITOR_HOST: "m.example.invalid" }));
+    expect([200, 503]).toContain(r.status);
+    expect((await r.json() as { watch: unknown }).watch).toEqual({ ok: false });
+  });
+});
+
 describe("MUST 7: a marker is untrusted data", () => {
   const E = S0 + 600;
   it.each([

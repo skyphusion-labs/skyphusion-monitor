@@ -266,7 +266,7 @@ export async function runRoundCheck(env: Env, now: number, deps: RoundDeps):
         const why = e instanceof ReadError ? e.message : "read failed";
         console.log("round check: read FAILED", { fails, why });
         next = prev?.read && fails < UNREADABLE_AFTER
-          ? { ...prev, ts: now, fails } // hold the last verdict: green stays green, red stays red
+          ? { ...prev, ts: now, fails, open: null } // hold the last verdict; its marker count is old
           : { ts: now, ok: false, sig: "unreadable", fails, read: prev?.read ?? false, open: null,
             summary: unmeasured(`${why} (${fails} failure(s) in a row)`) };
       }
@@ -291,6 +291,8 @@ export async function runRoundCheck(env: Env, now: number, deps: RoundDeps):
     await env.MONITOR_STATE.put(ROUND_STATE_KEY, JSON.stringify(next));
   } catch {
     console.log("round check: state NOT recorded");
+    // The stored state is now old, and failures in a row cannot be counted. This run is red.
+    next = { ...next, ok: false, summary: next.ok ? "could not record the state" : `${next.summary}\ncould not record the state` };
   }
 
   if (pingUrl) {
