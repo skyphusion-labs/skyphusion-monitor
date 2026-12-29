@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.0
+
 ### Added
 
 - The `ROUND.open` check: a read-only check of the open-round markers of the pagefeather conformance
